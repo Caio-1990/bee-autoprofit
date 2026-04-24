@@ -1,0 +1,38 @@
+# Ambientes Python
+.venv
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Ambientes Node
+node_modules/
+dist/
+.cache/
+
+# Arquivos sensíveis (IMPORTANTE!)
+.env
+.env.*
+!.env.example
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temporários
+*.tmp
+*.bak
+.pytest_cache/
+.coverage

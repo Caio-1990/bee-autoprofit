@@ -1,0 +1,21 @@
+import uuid
+from datetime import datetime
+
+from sqlalchemy import DateTime, String, Uuid, text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from bee_autoprofit.infrastructure.db import Base
+
+
+class Tenant(Base):
+    """Organização (loja). Tabela de referência sem RLS — isolamento aplica-se às tabelas de negócio."""
+
+    __tablename__ = "tenants"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("now()"),
+    )
