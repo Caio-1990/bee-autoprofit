@@ -120,7 +120,8 @@ class Settings(BaseSettings):
 
     # Reset de senha: expiração do token e URL base para link em e-mails (opcional)
     password_reset_token_expire_minutes: int = 60
-    public_app_url: str = "http://127.0.0.1:3000"
+    # URL pública do SPA (links em e-mails, convites). Em dev com Vite use a porta 5173.
+    public_app_url: str = "http://127.0.0.1:5173"
 
     # Registo de novas lojas: true = só com convite (emitido com SUPERADMIN_SECRET).
     registration_requires_invite: bool = False

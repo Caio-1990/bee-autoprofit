@@ -22,10 +22,10 @@ async def send_password_reset_email(*, to_email: str, reset_url: str) -> bool:
         return False
 
     from_raw = (s.mail_from or "").strip()
-    from_addr = from_raw if from_raw else "Bee AutoProfit <onboarding@resend.dev>"
+    from_addr = from_raw if from_raw else "Loja Parola <onboarding@resend.dev>"
 
     safe_url = html.escape(reset_url, quote=True)
-    subject = "Redefinir a sua palavra-passe — Bee AutoProfit"
+    subject = "Redefinir a sua palavra-passe — Loja Parola"
     body_html = f"""\
 <!DOCTYPE html>
 <html lang="pt">

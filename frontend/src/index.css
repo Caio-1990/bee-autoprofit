@@ -339,6 +339,20 @@ html[data-theme="dark"] .btn.primary {
   letter-spacing: -0.03em;
 }
 
+.auth-card-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 0.65rem;
+}
+
+.auth-card-brand__logo {
+  display: block;
+  width: clamp(72px, 22vw, 104px);
+  height: auto;
+  max-height: 40px;
+  object-fit: contain;
+}
+
 .login-card-top {
   display: flex;
   flex-wrap: wrap;
@@ -1583,6 +1597,14 @@ html[data-theme="dark"] .btn.primary {
     width: 1.9rem;
     height: 1.9rem;
     flex-shrink: 0;
+    display: block;
+    object-fit: contain;
+  }
+
+  /* Logo monocromático: no tema escuro o fundo da sidebar é escuro */
+  html[data-theme="dark"] .app-shell-modern .brand-logo {
+    filter: brightness(0) invert(1);
+    opacity: 0.92;
   }
 
   .brand-text {

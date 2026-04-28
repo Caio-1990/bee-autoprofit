@@ -63,8 +63,16 @@ Defina no `.env` pelo menos **`JWT_SECRET_KEY`** (valor longo e aleatório em pr
 | Registo (loja + admin) | `POST /api/v1/auth/register` — corpo: `tenant_name`, `email`, `password` |
 | Login | `POST /api/v1/auth/login` — `email`, `password` → `access_token` (Bearer) |
 | Perfil | `GET /api/v1/auth/me` — cabeçalho `Authorization: Bearer <token>` |
-| Esqueci a senha | `POST /api/v1/auth/forgot-password` — `email` (sem SMTP, o link aparece nos logs em dev) |
+| Esqueci a senha | `POST /api/v1/auth/forgot-password` — `email` (tenta **Resend** e, em fallback, **SMTP**; sem ambos, o link aparece nos logs da API) |
 | Redefinir senha | `POST /api/v1/auth/reset-password` — `token`, `new_password` |
+
+### Recuperação de senha (Resend + SMTP fallback)
+
+1. Defina **`PUBLIC_APP_URL`** com a URL exacta do SPA (ex.: `https://app.sualoja.pt`). O link no e-mail aponta para `{PUBLIC_APP_URL}/redefinir-senha?token=…`.
+2. Crie uma API key em [Resend](https://resend.com) e defina **`RESEND_API_KEY`** no `.env`.
+3. Defina **`MAIL_FROM`** com um endereço do domínio que verificou no Resend (em testes pode usar `onboarding@resend.dev` só com o remetente por defeito da API).
+4. (Opcional) Configure fallback SMTP no `.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` e `MAIL_FROM`.
+5. Reinicie o `uvicorn` e teste `POST /api/v1/auth/forgot-password` com um e-mail de utilizador existente.
 
 A tabela `users` não usa RLS (o login precisa localizar por e-mail sem contexto de tenant); o isolamento por `tenant_id` aplica-se nas restantes entidades.
 

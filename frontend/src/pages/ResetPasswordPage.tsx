@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { AuthCardBrand } from "../components/AuthCardBrand";
 import { HelpTip } from "../components/HelpTip";
 import { apiJson, ApiError } from "../api/client";
 
@@ -45,6 +46,7 @@ export function ResetPasswordPage() {
   return (
     <div className="login-page">
       <div className="login-card">
+        <AuthCardBrand />
         <div className="login-card-top">
           <h1>Nova palavra-passe</h1>
         </div>

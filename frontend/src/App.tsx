@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { MandatoryTotpSetupPage } from "./pages/MandatoryTotpSetupPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
@@ -22,6 +23,10 @@ import { VehicleDetailPage } from "./pages/VehicleDetailPage";
 import { VehiclesPage } from "./pages/VehiclesPage";
 
 export default function App() {
+  useEffect(() => {
+    document.getElementById("app-splash")?.remove();
+  }, []);
+
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

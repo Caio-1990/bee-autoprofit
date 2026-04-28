@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
+import { AuthCardBrand } from "../components/AuthCardBrand";
 import { HelpTip } from "../components/HelpTip";
 import { PwaInstallButton } from "../components/PwaInstallButton";
 import { apiJson, ApiError } from "../api/client";
@@ -84,6 +85,7 @@ export function LoginPage() {
   return (
     <div className="login-page">
       <div className="login-card">
+        <AuthCardBrand />
         <div className="login-card-top">
           <h1>Bee AutoProfit</h1>
           <PwaInstallButton compact />

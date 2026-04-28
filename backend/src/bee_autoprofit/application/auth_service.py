@@ -24,6 +24,9 @@ from bee_autoprofit.infrastructure.models.user import User
 from bee_autoprofit.infrastructure.resend_mail import (
     send_password_reset_email as send_reset_via_resend,
 )
+from bee_autoprofit.infrastructure.smtp_mail import (
+    send_password_reset_email as send_reset_via_smtp,
+)
 from bee_autoprofit.infrastructure.security import (
     TOKEN_USE_2FA_PENDING,
     create_access_token,
@@ -309,7 +312,7 @@ async def totp_disable(
 
 
 async def request_password_reset(session: AsyncSession, *, email: str) -> None:
-    """Cria token; envia e-mail se SMTP configurado, senão regista URL em log (dev)."""
+    """Cria token; tenta envio por Resend e fallback SMTP."""
     norm = _normalize_email(email)
     user = await session.scalar(select(User).where(User.email == norm))
     if user is None:
@@ -340,10 +343,20 @@ async def request_password_reset(session: AsyncSession, *, email: str) -> None:
             reset_url,
         )
 
-    if s.smtp_host:
-        logger.warning("SMTP configurado mas envio ainda não implementado; URL: %s", reset_url)
-    else:
-        logger.info("Recuperação de senha (sem envio configurado); URL: %s", reset_url)
+    try:
+        sent = await send_reset_via_smtp(to_email=user.email, reset_url=reset_url)
+        if sent:
+            return
+    except Exception:
+        logger.exception(
+            "Falha ao enviar e-mail de recuperação (SMTP); URL para suporte: %s",
+            reset_url,
+        )
+
+    logger.warning(
+        "Recuperação de senha sem envio activo (Resend/SMTP); URL para suporte: %s",
+        reset_url,
+    )
 
 
 async def reset_password(session: AsyncSession, *, token: str, new_password: str) -> None:
