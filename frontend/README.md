@@ -42,7 +42,16 @@ Ajuste também `CORS_ORIGINS` no backend para o domínio do frontend.
 
 ## PWA (Épico L2, mínimo)
 
-- `public/manifest.webmanifest` — nome, `standalone`, ícones (SVG), `scope` / `start_url`.
-- `public/sw.js` — service worker mínimo (todos os pedidos vão à rede; sem cache offline de assets com hash).
-- Em **`npm run build`** / preview em HTTPS (ou localhost), o browser pode oferecer **“Instalar app”**; o registo do SW só corre em **produção** (`import.meta.env.PROD`), não em `npm run dev`.
-- Para ícones **PNG 192/512** (melhor cartão de instalação em alguns Android), podes acrescentar ficheiros em `public/` e referenciá-los no manifest.
+- `public/manifest.webmanifest` define instalação em modo `standalone`, `scope` / `start_url` e o nome do app (**Bee AutoProfit**).
+- `public/sw.js` é um service worker mínimo (network-only, sem cache offline de assets versionados).
+- O registo do SW acontece apenas em produção (`import.meta.env.PROD`) por `src/registerServiceWorker.ts`; em `npm run dev` fica desligado.
+- Ícones utilizados no install:
+  - `pwa-180.png`, `pwa-192.png`, `pwa-512.png` (`purpose: any`)
+  - `pwa-192-maskable.png`, `pwa-512-maskable.png` (`purpose: maskable`)
+- Fonte dos ícones: `public/pwa-icon.svg`. Para regenerar PNGs:
+
+```bash
+npm run generate-icons
+```
+
+- Em casos de cache agressivo do browser/OS (nome ou ícone antigo), desinstale o PWA e instale novamente após novo build/deploy.
