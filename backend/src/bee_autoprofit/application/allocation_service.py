@@ -119,6 +119,7 @@ async def run_monthly_allocation(
     await session.flush()
 
     if total_eligible_days <= 0 or total_shop <= 0:
+        await session.refresh(run, attribute_names=["lines"])
         return run
 
     items = [(vid, d) for vid, d in days_by_vehicle.items() if d > 0]

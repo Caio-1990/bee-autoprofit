@@ -14,6 +14,7 @@ const CAP_DEFS: { id: string; label: string }[] = [
   { id: "finance.write", label: "Financeiro — lançar / alterar" },
   { id: "settings.read", label: "Definições — ver" },
   { id: "settings.write", label: "Definições — alterar" },
+  { id: "simulator.use", label: "Simulador — Permite usar a ferramenta de simulação de vendas" },
 ];
 
 const ROLE_DEFAULTS: Record<string, Set<string>> = {
@@ -25,8 +26,9 @@ const ROLE_DEFAULTS: Record<string, Set<string>> = {
     "finance.read",
     "finance.write",
     "settings.read",
+    "simulator.use",
   ]),
-  vendedor: new Set(["vehicles.read", "vehicles.write", "finance.read"]),
+  vendedor: new Set(["vehicles.read", "vehicles.write", "finance.read", "simulator.use"]),
   assistente: new Set(["vehicles.read", "finance.read"]),
 };
 

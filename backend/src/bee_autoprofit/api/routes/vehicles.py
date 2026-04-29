@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from bee_autoprofit.api.schemas.vehicles import (
     VehicleCmvCategoryLineOut,
     VehicleCmvSummaryOut,
     VehicleCreate,
+    VehicleMinSalePriceOut,
     VehicleOut,
     VehicleStateTransitionOut,
     VehicleTransitionRequest,
@@ -26,7 +28,7 @@ from bee_autoprofit.application import (
     vehicle_kpis,
     vehicle_service,
 )
-from bee_autoprofit.domain.capabilities import Capability
+from bee_autoprofit.domain.capabilities import Capability, has_capability
 from bee_autoprofit.infrastructure.models.user import User
 
 router = APIRouter(prefix="/vehicles", tags=["vehicles"])
@@ -59,7 +61,47 @@ async def list_vehicles_route(
     session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
     current: Annotated[User, Depends(require_capability(Capability.VEHICLES_READ.value))],
 ) -> list[VehicleOut]:
-    return await vehicle_service.list_vehicles(session, user=current)
+    vehicles = await vehicle_service.list_vehicles(session, user=current)
+    if not has_capability(current, Capability.FINANCE_READ.value):
+        return vehicles
+    vids = [v.id for v in vehicles]
+    cmv_by = await vehicle_cmv_service.batch_cmv_total(session, user=current, vehicle_ids=vids)
+    alloc_by = await vehicle_cmv_service.batch_allocated_total(
+        session,
+        user=current,
+        vehicle_ids=vids,
+    )
+    out: list[VehicleOut] = []
+    for v in vehicles:
+        cmv = cmv_by.get(v.id)
+        alloc = alloc_by.get(v.id, Decimal("0.00"))
+        total_cost = (cmv + alloc) if cmv is not None else None
+        min_sale = None
+        if total_cost is not None:
+            margin = Decimal(v.min_sale_margin_percent or Decimal("5.00"))
+            if margin <= 0:
+                min_sale = total_cost
+            else:
+                factor = Decimal("1") - (margin / Decimal("100"))
+                if factor <= 0:
+                    factor = Decimal("0.01")
+                min_sale = (total_cost / factor).quantize(Decimal("0.01"))
+        fipe_delta = (
+            (Decimal(v.reference_fipe_price) - total_cost).quantize(Decimal("0.01"))
+            if total_cost is not None and v.reference_fipe_price is not None
+            else None
+        )
+        base = VehicleOut.model_validate(v)
+        out.append(
+            base.model_copy(
+                update={
+                    "min_sale_total_cost": total_cost,
+                    "min_sale_price": min_sale,
+                    "min_sale_fipe_delta": fipe_delta,
+                }
+            )
+        )
+    return out
 
 
 @router.post("", response_model=VehicleOut, status_code=status.HTTP_201_CREATED)
@@ -82,6 +124,7 @@ async def create_vehicle_route(
             fipe_codigo=body.fipe_codigo,
             reference_fipe_price=body.reference_fipe_price,
             fipe_reference_month=body.fipe_reference_month,
+            min_sale_margin_percent=body.min_sale_margin_percent,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
@@ -179,6 +222,40 @@ async def vehicle_cmv_summary_route(
         ],
         cmv_total=summary.cmv_total,
         nota=vehicle_cmv_service.cmv_nota(),
+    )
+
+
+@router.get("/{vehicle_id}/min-sale-price", response_model=VehicleMinSalePriceOut)
+async def vehicle_min_sale_price_route(
+    vehicle_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[
+        User,
+        Depends(
+            require_capabilities(
+                Capability.VEHICLES_READ.value,
+                Capability.FINANCE_READ.value,
+            )
+        ),
+    ],
+) -> VehicleMinSalePriceOut:
+    result = await vehicle_cmv_service.vehicle_min_sale_price(
+        session, user=current, vehicle_id=vehicle_id
+    )
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Veículo não encontrado.")
+    return VehicleMinSalePriceOut(
+        vehicle_id=result.vehicle_id,
+        purchase_amount_cadastro=result.purchase_amount_cadastro,
+        direct_costs_total=result.direct_costs_total,
+        cmv_total=result.cmv_total,
+        allocated_total=result.allocated_total,
+        total_cost=result.total_cost,
+        breakeven_price=result.breakeven_price,
+        min_price_5pct_margin=result.min_price_5pct_margin,
+        margin_percent_used=result.margin_percent_used,
+        reference_fipe_price=result.reference_fipe_price,
+        fipe_vs_cost_delta=result.fipe_vs_cost_delta,
     )
 
 

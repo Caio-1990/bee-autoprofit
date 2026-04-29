@@ -84,6 +84,7 @@ async def create_vehicle(
     fipe_codigo: str | None = None,
     reference_fipe_price: Decimal | None = None,
     fipe_reference_month: str | None = None,
+    min_sale_margin_percent: Decimal = Decimal("5.00"),
 ) -> Vehicle:
     if assigned_user_id is not None:
         assignee = await session.get(User, assigned_user_id)
@@ -105,6 +106,7 @@ async def create_vehicle(
         fipe_codigo=fc,
         reference_fipe_price=reference_fipe_price,
         fipe_reference_month=frm,
+        min_sale_margin_percent=min_sale_margin_percent,
         state=VehicleState.rascunho.value,
         stock_start_at=None,
         assigned_user_id=assigned_user_id,
@@ -152,6 +154,8 @@ async def update_vehicle_fields(
     if "fipe_reference_month" in patch:
         m = patch.get("fipe_reference_month")
         vehicle.fipe_reference_month = str(m).strip() if m else None
+    if "min_sale_margin_percent" in patch and patch["min_sale_margin_percent"] is not None:
+        vehicle.min_sale_margin_percent = patch["min_sale_margin_percent"]
 
     vehicle.updated_at = _utcnow()
     await session.flush()

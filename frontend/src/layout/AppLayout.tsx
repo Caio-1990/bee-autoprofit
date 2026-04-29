@@ -116,11 +116,16 @@ export function AppLayout() {
       { to: "/", label: "Painel", icon: <IconDashboard />, canSee: true },
       { to: "/vehicles", label: "Veículos", icon: <IconCar />, canSee: true },
       { to: "/finance", label: "Financeiro", icon: <IconMoney />, canSee: true },
-      { to: "/simulator", label: "Simulador", icon: <IconCalc />, canSee: true },
+      {
+        to: "/simulator",
+        label: "Simulador",
+        icon: <IconCalc />,
+        canSee: me?.capabilities?.includes("simulator.use") === true,
+      },
       { to: "/account/seguranca", label: "Segurança", icon: <IconShield />, canSee: true },
       { to: "/settings", label: "Configurações", icon: <IconSettings />, canSee: canSettings === true },
     ],
-    [canSettings],
+    [canSettings, me?.capabilities],
   );
 
   return (

@@ -22,6 +22,7 @@ class Capability(StrEnum):
 
     SETTINGS_READ = "settings.read"
     SETTINGS_WRITE = "settings.write"
+    SIMULATOR_USE = "simulator.use"
 
 
 class VehicleScope(StrEnum):
@@ -43,6 +44,7 @@ ROLE_DEFAULT_CAPABILITIES: dict[UserRole, frozenset[Capability]] = {
             Capability.FINANCE_WRITE,
             Capability.SETTINGS_READ,
             Capability.SETTINGS_WRITE,
+            Capability.SIMULATOR_USE,
         }
     ),
     UserRole.gerente: frozenset(
@@ -53,6 +55,7 @@ ROLE_DEFAULT_CAPABILITIES: dict[UserRole, frozenset[Capability]] = {
             Capability.FINANCE_READ,
             Capability.FINANCE_WRITE,
             Capability.SETTINGS_READ,
+            Capability.SIMULATOR_USE,
         }
     ),
     UserRole.vendedor: frozenset(
@@ -60,6 +63,7 @@ ROLE_DEFAULT_CAPABILITIES: dict[UserRole, frozenset[Capability]] = {
             Capability.VEHICLES_READ,
             Capability.VEHICLES_WRITE,
             Capability.FINANCE_READ,
+            Capability.SIMULATOR_USE,
         }
     ),
     UserRole.assistente: frozenset(

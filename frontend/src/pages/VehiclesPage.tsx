@@ -18,6 +18,7 @@ export function VehiclesPage() {
   const [modelYear, setModelYear] = useState("");
   const [plate, setPlate] = useState("");
   const [purchaseAmount, setPurchaseAmount] = useState("");
+  const [minSaleMarginPercent, setMinSaleMarginPercent] = useState("5");
   const [createErr, setCreateErr] = useState<string | null>(null);
   const [createSubmitting, setCreateSubmitting] = useState(false);
 
@@ -88,6 +89,9 @@ export function VehiclesPage() {
       if (purchaseAmount.trim()) {
         body.purchase_amount = purchaseAmount.trim().replace(",", ".");
       }
+      if (minSaleMarginPercent.trim()) {
+        body.min_sale_margin_percent = minSaleMarginPercent.trim().replace(",", ".");
+      }
       const created = await apiJson<VehicleOut>("/vehicles", {
         method: "POST",
         token,
@@ -98,6 +102,7 @@ export function VehiclesPage() {
       setModelYear("");
       setPlate("");
       setPurchaseAmount("");
+      setMinSaleMarginPercent("5");
       setShowCreate(false);
       await loadList();
       navigate(`/vehicles/${created.id}`);
@@ -160,6 +165,15 @@ export function VehiclesPage() {
                 value={purchaseAmount}
                 onChange={(e) => setPurchaseAmount(e.target.value)}
                 placeholder="ex.: 72000 — usado no CMV"
+                inputMode="decimal"
+              />
+            </label>
+            <label>
+              Margem mínima para sugestão (%)
+              <input
+                value={minSaleMarginPercent}
+                onChange={(e) => setMinSaleMarginPercent(e.target.value)}
+                placeholder="5"
                 inputMode="decimal"
               />
             </label>
@@ -227,6 +241,23 @@ export function VehiclesPage() {
                   ) : (
                     <span> · compra não informada</span>
                   )}
+                  {v.min_sale_total_cost != null ? (
+                    <span> · custo total {formatBRL(v.min_sale_total_cost)}</span>
+                  ) : null}
+                  {v.min_sale_price != null ? (
+                    <span> · mínimo venda {formatBRL(v.min_sale_price)}</span>
+                  ) : null}
+                  {v.min_sale_fipe_delta != null ? (
+                    <span
+                      style={{
+                        color: Number(v.min_sale_fipe_delta) >= 0 ? "var(--success)" : "var(--danger)",
+                      }}
+                    >
+                      {" "}
+                      · {Number(v.min_sale_fipe_delta) >= 0 ? "✅ FIPE acima" : "⚠️ FIPE abaixo"} (
+                      {formatBRL(v.min_sale_fipe_delta)})
+                    </span>
+                  ) : null}
                 </span>
               </Link>
               <div className="vehicle-list-actions">

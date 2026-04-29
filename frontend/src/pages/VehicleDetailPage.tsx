@@ -17,7 +17,7 @@ import type {
   VehicleSaleCloseRequest,
   VehicleSaleCloseResponse,
 } from "../types/sales";
-import type { VehicleCmvSummary, VehicleOut, VehicleTransitionOut } from "../types/vehicles";
+import type { VehicleCmvSummary, VehicleMinSalePrice, VehicleOut, VehicleTransitionOut } from "../types/vehicles";
 
 type FipeTipo = "carros" | "motos" | "caminhoes";
 
@@ -49,6 +49,7 @@ export function VehicleDetailPage() {
   const [transitions, setTransitions] = useState<VehicleTransitionOut[] | null>(null);
   const [cmv, setCmv] = useState<VehicleCmvSummary | null>(null);
   const [cmvForbidden, setCmvForbidden] = useState(false);
+  const [minSalePrice, setMinSalePrice] = useState<VehicleMinSalePrice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -91,6 +92,7 @@ export function VehicleDetailPage() {
   const [editModelYear, setEditModelYear] = useState("");
   const [editPlate, setEditPlate] = useState("");
   const [editPurchase, setEditPurchase] = useState("");
+  const [editMarginPercent, setEditMarginPercent] = useState("5");
   const [editNotes, setEditNotes] = useState("");
   const [coreErr, setCoreErr] = useState<string | null>(null);
   const [coreMsg, setCoreMsg] = useState<string | null>(null);
@@ -164,6 +166,7 @@ export function VehicleDetailPage() {
     setError(null);
     setCmv(null);
     setCmvForbidden(false);
+    setMinSalePrice(null);
     try {
       const [v, tr] = await Promise.all([
         apiJson<VehicleOut>(`/vehicles/${vehicleId}`, { token }),
@@ -175,8 +178,12 @@ export function VehicleDetailPage() {
       setRefPrice(v.reference_fipe_price != null ? String(v.reference_fipe_price) : "");
       setRefMonth(v.fipe_reference_month ?? "");
       try {
-        const c = await apiJson<VehicleCmvSummary>(`/vehicles/${vehicleId}/cmv-summary`, { token });
+        const [c, msp] = await Promise.all([
+          apiJson<VehicleCmvSummary>(`/vehicles/${vehicleId}/cmv-summary`, { token }),
+          apiJson<VehicleMinSalePrice>(`/vehicles/${vehicleId}/min-sale-price`, { token }),
+        ]);
         setCmv(c);
+        setMinSalePrice(msp);
       } catch (e) {
         if (e instanceof ApiError && e.status === 403) {
           setCmvForbidden(true);
@@ -212,6 +219,7 @@ export function VehicleDetailPage() {
         ? String(vehicle.purchase_amount)
         : "",
     );
+    setEditMarginPercent(vehicle.min_sale_margin_percent != null ? String(vehicle.min_sale_margin_percent) : "5");
     setEditNotes(vehicle.notes ?? "");
   }, [vehicle?.id, vehicle?.updated_at]);
 
@@ -353,6 +361,12 @@ export function VehicleDetailPage() {
         body: JSON.stringify(body),
       });
       setVehicle(v);
+      try {
+        const msp = await apiJson<VehicleMinSalePrice>(`/vehicles/${vehicleId}/min-sale-price`, { token });
+        setMinSalePrice(msp);
+      } catch {
+        // atualização best-effort do bloco de preço mínimo
+      }
       setSaveMsg("Referência FIPE actualizada.");
     } catch (e) {
       setSaveErr(e instanceof ApiError ? e.message : "Erro ao guardar.");
@@ -419,12 +433,14 @@ export function VehicleDetailPage() {
     setCoreSaving(true);
     try {
       const p = editPurchase.trim().replace(/\s/g, "").replace(",", ".");
+      const m = editMarginPercent.trim().replace(/\s/g, "").replace(",", ".");
       const body: Record<string, unknown> = {
         brand: editBrand.trim(),
         model: editModel.trim(),
         model_year: modelYear,
         plate: editPlate.trim() || null,
         purchase_amount: p === "" ? null : p,
+        min_sale_margin_percent: m === "" ? "5" : m,
         notes: editNotes.trim() || null,
       };
       const v = await apiJson<VehicleOut>(`/vehicles/${vehicleId}`, {
@@ -435,8 +451,12 @@ export function VehicleDetailPage() {
       setVehicle(v);
       setCoreMsg("Dados do veículo guardados.");
       try {
-        const c = await apiJson<VehicleCmvSummary>(`/vehicles/${vehicleId}/cmv-summary`, { token });
+        const [c, msp] = await Promise.all([
+          apiJson<VehicleCmvSummary>(`/vehicles/${vehicleId}/cmv-summary`, { token }),
+          apiJson<VehicleMinSalePrice>(`/vehicles/${vehicleId}/min-sale-price`, { token }),
+        ]);
         setCmv(c);
+        setMinSalePrice(msp);
         setCmvForbidden(false);
       } catch (e) {
         if (e instanceof ApiError && e.status === 403) {
@@ -536,8 +556,12 @@ export function VehicleDetailPage() {
       setVehicle(v);
       setTransitions(tr);
       try {
-        const c = await apiJson<VehicleCmvSummary>(`/vehicles/${vehicleId}/cmv-summary`, { token });
+        const [c, msp] = await Promise.all([
+          apiJson<VehicleCmvSummary>(`/vehicles/${vehicleId}/cmv-summary`, { token }),
+          apiJson<VehicleMinSalePrice>(`/vehicles/${vehicleId}/min-sale-price`, { token }),
+        ]);
         setCmv(c);
+        setMinSalePrice(msp);
       } catch (e) {
         if (e instanceof ApiError && e.status === 403) {
           setCmvForbidden(true);
@@ -742,6 +766,15 @@ export function VehicleDetailPage() {
                   value={editPurchase}
                   onChange={(e) => setEditPurchase(e.target.value)}
                   placeholder="ex.: 72000"
+                  inputMode="decimal"
+                />
+              </label>
+              <label>
+                Margem mínima para sugestão (%)
+                <input
+                  value={editMarginPercent}
+                  onChange={(e) => setEditMarginPercent(e.target.value)}
+                  placeholder="5"
                   inputMode="decimal"
                 />
               </label>
@@ -1317,6 +1350,96 @@ export function VehicleDetailPage() {
             </section>
           ) : cmvForbidden ? (
             <p className="muted">Resumo CMV disponível com permissão financeira.</p>
+          ) : null}
+
+          {minSalePrice ? (
+            <section className="detail-section">
+              <h2 className="section-title section-title-with-help">
+                Preço mínimo sugerido de venda
+                <HelpTip label="Como este valor é calculado">
+                  <span>
+                    <strong>Custo total = CMV + rateio acumulado</strong> de todos os meses em que este veículo
+                    participou do rateio da loja.
+                    <br />
+                    <strong>Break-even</strong> = preço mínimo para não ter prejuízo (= custo total).
+                    <br />
+                    <strong>Margem mínima do veículo</strong> = configurada na ficha; preço sugerido = custo /
+                    (1 - margem%).
+                    <br />
+                    Se houver referência FIPE, o delta indica quanto espaço existe entre o custo e o mercado.
+                  </span>
+                </HelpTip>
+              </h2>
+              <div className="kpi-grid">
+                <div className="kpi-card">
+                  <p className="kpi-label">Compra (cadastro)</p>
+                  <p className="kpi-value">{formatBRL(minSalePrice.purchase_amount_cadastro)}</p>
+                </div>
+                <div className="kpi-card">
+                  <p className="kpi-label">Custos diretos lançados</p>
+                  <p className="kpi-value">{formatBRL(minSalePrice.direct_costs_total)}</p>
+                </div>
+                <div className="kpi-card">
+                  <p className="kpi-label">CMV (directo)</p>
+                  <p className="kpi-value">{formatBRL(minSalePrice.cmv_total)}</p>
+                </div>
+                <div className="kpi-card">
+                  <p className="kpi-label">Rateio acumulado</p>
+                  <p className="kpi-value">{formatBRL(minSalePrice.allocated_total)}</p>
+                </div>
+                <div className="kpi-card">
+                  <p className="kpi-label">Custo total</p>
+                  <p className="kpi-value" style={{ fontWeight: 700 }}>
+                    {formatBRL(minSalePrice.total_cost)}
+                  </p>
+                </div>
+              </div>
+              <div className="kpi-grid" style={{ marginTop: "0.75rem" }}>
+                <div className="kpi-card" style={{ border: "2px solid var(--accent)" }}>
+                  <p className="kpi-label">Break-even (sem lucro)</p>
+                  <p className="kpi-value" style={{ color: "var(--accent)" }}>
+                    {formatBRL(minSalePrice.breakeven_price)}
+                  </p>
+                </div>
+                <div className="kpi-card" style={{ border: "2px solid var(--success)" }}>
+                  <p className="kpi-label">Mínimo c/ margem ({minSalePrice.margin_percent_used}%)</p>
+                  <p className="kpi-value" style={{ color: "var(--success)" }}>
+                    {formatBRL(minSalePrice.min_price_5pct_margin)}
+                  </p>
+                </div>
+                {minSalePrice.reference_fipe_price != null ? (
+                  <div
+                    className="kpi-card"
+                    style={{
+                      border: `2px solid ${Number(minSalePrice.fipe_vs_cost_delta) >= 0 ? "var(--success)" : "var(--danger)"}`,
+                    }}
+                  >
+                    <p className="kpi-label">
+                      FIPE vs custo{" "}
+                      <span className="muted" style={{ fontWeight: 400 }}>
+                        ({formatBRL(minSalePrice.reference_fipe_price)})
+                      </span>
+                    </p>
+                    <p
+                      className="kpi-value"
+                      style={{
+                        color:
+                          Number(minSalePrice.fipe_vs_cost_delta) >= 0 ? "var(--success)" : "var(--danger)",
+                      }}
+                    >
+                      {minSalePrice.fipe_vs_cost_delta != null
+                        ? `${Number(minSalePrice.fipe_vs_cost_delta) >= 0 ? "✅ +" : "⚠️ "}${formatBRL(minSalePrice.fipe_vs_cost_delta)}`
+                        : "—"}
+                    </p>
+                    <p className="muted" style={{ fontSize: "0.78rem", marginTop: "0.25rem" }}>
+                      {Number(minSalePrice.fipe_vs_cost_delta) >= 0
+                        ? "FIPE acima do custo mínimo ✅"
+                        : "FIPE abaixo do custo mínimo ⚠️"}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            </section>
           ) : null}
 
           <section className="detail-section">

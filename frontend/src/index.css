@@ -1734,3 +1734,55 @@ html[data-theme="dark"] .btn.primary {
   font-size: 0.88rem;
   align-self: center;
 }
+
+/* ─── Toggle switch ─── */
+.toggle-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle-wrap input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.toggle-track {
+  position: relative;
+  width: 2.5rem;
+  height: 1.4rem;
+  flex-shrink: 0;
+  background: var(--border-strong);
+  border-radius: 999px;
+  transition: background var(--transition);
+}
+
+.toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 1rem;
+  height: 1rem;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--transition);
+}
+
+.toggle-wrap input:checked + .toggle-track {
+  background: #16a34a;
+}
+
+.toggle-wrap input:checked + .toggle-track::after {
+  transform: translateX(1.1rem);
+}
+
+.toggle-wrap input:disabled + .toggle-track {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

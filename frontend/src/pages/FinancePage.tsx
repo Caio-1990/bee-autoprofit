@@ -1014,7 +1014,7 @@ export function FinancePage() {
                   <td>
                     {row.tipo === "despesa" && !row.vehicle_id ? (
                       <label
-                        style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}
+                        className="toggle-wrap"
                         title="Incluir o montante no total a repartir pelo rateio mensal"
                       >
                         <input
@@ -1025,6 +1025,7 @@ export function FinancePage() {
                           }}
                           disabled={togglingShopAllocId === row.id}
                         />
+                        <span className="toggle-track" />
                         <span className="muted" style={{ fontSize: "0.85rem" }}>
                           {row.exclude_from_shop_allocation ? "Excluído" : "Incluído"}
                         </span>
@@ -1239,13 +1240,14 @@ export function FinancePage() {
           </div>
           {tipo === "despesa" && !entryVehicleId ? (
             <div className="form-row" style={{ marginTop: "0.5rem" }}>
-              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <label className="toggle-wrap">
                 <input
                   type="checkbox"
                   checked={excludeFromShopAllocation}
                   onChange={(e) => setExcludeFromShopAllocation(e.target.checked)}
                 />
-                Fora do rateio mensal da loja (não repartir este custo pelos veículos)
+                <span className="toggle-track" />
+                <span>Fora do rateio mensal da loja (não repartir este custo pelos veículos)</span>
               </label>
             </div>
           ) : null}

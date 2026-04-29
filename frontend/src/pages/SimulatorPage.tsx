@@ -1,9 +1,12 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { HelpTip } from "../components/HelpTip";
 import { apiJson, ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useAuthMe } from "../hooks/useAuthMe";
 import { formatBRL } from "../lib/format";
 import type { PurchaseSimulationResponse } from "../types/simulator";
+import type { VehicleMinSalePrice, VehicleOut } from "../types/vehicles";
 
 const FIPE_CODIGO_RE = /^\d{6}-\d$/;
 
@@ -58,6 +61,7 @@ function toDecimalString(raw: string): string | null {
 
 export function SimulatorPage() {
   const { token } = useAuth();
+  const { me } = useAuthMe();
   const [purchase, setPurchase] = useState("");
   const [additional, setAdditional] = useState("0");
   const [salePrice, setSalePrice] = useState("");
@@ -68,6 +72,79 @@ export function SimulatorPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PurchaseSimulationResponse | null>(null);
+
+  const [vehicles, setVehicles] = useState<VehicleOut[] | null>(null);
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const [vehicleLoadingMsg, setVehicleLoadingMsg] = useState<string | null>(null);
+  const [selectedVehicleData, setSelectedVehicleData] = useState<{
+    minSale: VehicleMinSalePrice;
+    vehicle: VehicleOut;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    void apiJson<VehicleOut[]>("/vehicles", { token })
+      .then((v) => setVehicles(v))
+      .catch(() => setVehicles([]));
+  }, [token]);
+
+  async function onSelectVehicle(vehicleId: string) {
+    setSelectedVehicleId(vehicleId);
+    if (!vehicleId || !token) {
+      setVehicleLoadingMsg(null);
+      setSelectedVehicleData(null);
+      return;
+    }
+    setVehicleLoadingMsg("A carregar dados do veículo…");
+    try {
+      const [msp, veh] = await Promise.all([
+        apiJson<VehicleMinSalePrice>(`/vehicles/${vehicleId}/min-sale-price`, { token }),
+        apiJson<VehicleOut>(`/vehicles/${vehicleId}`, { token }),
+      ]);
+      const purchaseAmt = Number(msp.purchase_amount_cadastro || "0");
+      const directAmt = Number(msp.direct_costs_total || "0");
+      const allocatedAmt = Number(msp.allocated_total || "0");
+      const additionalAmt = Math.max(0, directAmt + allocatedAmt);
+      setPurchase(String(purchaseAmt.toFixed(2)));
+      setAdditional(String(additionalAmt.toFixed(2)));
+      setSalePrice(String(msp.min_price_5pct_margin));
+      setFipePriceManual(msp.reference_fipe_price != null ? String(msp.reference_fipe_price) : "");
+      setFipeCodigo(veh.fipe_codigo ?? "");
+      setFipeTabela("");
+      setResult(null);
+      setError(null);
+      setSelectedVehicleData({ minSale: msp, vehicle: veh });
+      setVehicleLoadingMsg(
+        `Pré-preenchido com dados reais: compra ${formatBRL(String(purchaseAmt.toFixed(2)))}, custos diretos ${formatBRL(String(directAmt.toFixed(2)))}, rateio ${formatBRL(String(allocatedAmt.toFixed(2)))}, mínimo sugerido ${formatBRL(msp.min_price_5pct_margin)} (margem ${msp.margin_percent_used}%).`,
+      );
+    } catch (e) {
+      setVehicleLoadingMsg(
+        e instanceof ApiError ? e.message : "Não foi possível carregar os dados do veículo.",
+      );
+      setSelectedVehicleData(null);
+    }
+  }
+
+  if (me === undefined) {
+    return (
+      <div className="page">
+        <p className="muted">A carregar…</p>
+      </div>
+    );
+  }
+
+  if (!me?.capabilities?.includes("simulator.use")) {
+    return (
+      <div className="page">
+        <h1>Simulador de compra</h1>
+        <p className="muted">Não tem permissão para usar o simulador.</p>
+        <p className="muted">
+          Peça ao gestor da loja para ativar a capacidade <strong>Simulador — Permite usar a ferramenta de
+          simulação de vendas</strong> em <Link to="/settings/team">Configurações &gt; Equipa</Link>.
+        </p>
+      </div>
+    );
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -151,6 +228,90 @@ export function SimulatorPage() {
         </HelpTip>
       </p>
 
+      {vehicles && vehicles.length > 0 ? (
+        <div className="finance-form" style={{ marginBottom: "1.25rem" }}>
+          <h2 className="section-title section-title-with-help" style={{ marginTop: 0 }}>
+            Pré-preencher com veículo existente
+            <HelpTip label="Como funciona">
+              <span>
+                Selecione um veículo cadastrado para pré-preencher o simulador com os custos atribuídos (CMV +
+                rateio acumulado). O preço de venda sugerido usa a margem mínima de 5%. Pode ajustar todos os campos
+                depois.
+              </span>
+            </HelpTip>
+          </h2>
+          <div className="form-row">
+            <label style={{ flex: "2 1 20rem" }}>
+              Veículo existente (opcional)
+              <select
+                value={selectedVehicleId}
+                onChange={(e) => void onSelectVehicle(e.target.value)}
+              >
+                <option value="">— Introduzir manualmente —</option>
+                {vehicles.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {[v.brand, v.model, v.model_year, v.plate].filter(Boolean).join(" · ")}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {vehicleLoadingMsg ? (
+            <p className="muted" style={{ marginTop: "0.4rem", fontSize: "0.88rem" }}>
+              {vehicleLoadingMsg}
+            </p>
+          ) : null}
+          {selectedVehicleData ? (
+            <div className="kpi-grid" style={{ marginTop: "0.75rem" }}>
+              <div className="kpi-card">
+                <p className="kpi-label">Compra (cadastro)</p>
+                <p className="kpi-value">{formatBRL(selectedVehicleData.minSale.purchase_amount_cadastro)}</p>
+              </div>
+              <div className="kpi-card">
+                <p className="kpi-label">Custos diretos lançados</p>
+                <p className="kpi-value">{formatBRL(selectedVehicleData.minSale.direct_costs_total)}</p>
+              </div>
+              <div className="kpi-card">
+                <p className="kpi-label">Rateio acumulado</p>
+                <p className="kpi-value">{formatBRL(selectedVehicleData.minSale.allocated_total)}</p>
+              </div>
+              <div className="kpi-card">
+                <p className="kpi-label">Custo total real</p>
+                <p className="kpi-value">{formatBRL(selectedVehicleData.minSale.total_cost)}</p>
+              </div>
+              <div className="kpi-card" style={{ border: "2px solid var(--success)" }}>
+                <p className="kpi-label">Preço mínimo sugerido</p>
+                <p className="kpi-value" style={{ color: "var(--success)" }}>
+                  {formatBRL(selectedVehicleData.minSale.min_price_5pct_margin)}
+                </p>
+                <p className="muted" style={{ fontSize: "0.78rem" }}>
+                  Margem usada: {selectedVehicleData.minSale.margin_percent_used}%
+                </p>
+              </div>
+              {selectedVehicleData.minSale.reference_fipe_price != null ? (
+                <div
+                  className="kpi-card"
+                  style={{
+                    border: `2px solid ${Number(selectedVehicleData.minSale.fipe_vs_cost_delta) >= 0 ? "var(--success)" : "var(--danger)"}`,
+                  }}
+                >
+                  <p className="kpi-label">FIPE vs custo total</p>
+                  <p
+                    className="kpi-value"
+                    style={{
+                      color: Number(selectedVehicleData.minSale.fipe_vs_cost_delta) >= 0 ? "var(--success)" : "var(--danger)",
+                    }}
+                  >
+                    {Number(selectedVehicleData.minSale.fipe_vs_cost_delta) >= 0 ? "✅ " : "⚠️ "}
+                    {formatBRL(selectedVehicleData.minSale.fipe_vs_cost_delta ?? "0")}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <form className="finance-form" onSubmit={onSubmit}>
         <h2 className="section-title" style={{ marginTop: 0 }}>
           Dados do cenário
@@ -169,7 +330,7 @@ export function SimulatorPage() {
             />
           </label>
           <label>
-            Custos adicionais estimados (R$)
+            {selectedVehicleId ? "Despesas + rateio acumulado (R$)" : "Custos adicionais estimados (R$)"}
             <input
               type="text"
               inputMode="decimal"

@@ -24,6 +24,12 @@ class Vehicle(Base):
     model_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     plate: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     purchase_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    min_sale_margin_percent: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2),
+        nullable=False,
+        default=Decimal("5.00"),
+        server_default=text("5.00"),
+    )
     state: Mapped[str] = mapped_column(
         String(32),
         nullable=False,

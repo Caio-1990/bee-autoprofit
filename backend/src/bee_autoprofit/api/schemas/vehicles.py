@@ -16,6 +16,7 @@ class VehicleCreate(BaseModel):
     fipe_codigo: str | None = Field(default=None, max_length=16)
     reference_fipe_price: Decimal | None = Field(default=None, ge=0)
     fipe_reference_month: str | None = Field(default=None, max_length=80)
+    min_sale_margin_percent: Decimal = Field(default=Decimal("5.00"), ge=0, le=100)
 
 
 class VehicleUpdate(BaseModel):
@@ -29,6 +30,7 @@ class VehicleUpdate(BaseModel):
     fipe_codigo: str | None = Field(default=None, max_length=16)
     reference_fipe_price: Decimal | None = Field(default=None, ge=0)
     fipe_reference_month: str | None = Field(default=None, max_length=80)
+    min_sale_margin_percent: Decimal | None = Field(default=None, ge=0, le=100)
 
 
 class VehicleOut(BaseModel):
@@ -39,9 +41,13 @@ class VehicleOut(BaseModel):
     model_year: int | None
     plate: str | None
     purchase_amount: Decimal | None
+    min_sale_margin_percent: Decimal = Field(default=Decimal("5.00"))
     fipe_codigo: str | None = None
     reference_fipe_price: Decimal | None = None
     fipe_reference_month: str | None = None
+    min_sale_total_cost: Decimal | None = None
+    min_sale_price: Decimal | None = None
+    min_sale_fipe_delta: Decimal | None = None
     state: str
     stock_start_at: datetime | None
     assigned_user_id: UUID | None
@@ -105,4 +111,34 @@ class VehicleCmvSummaryOut(BaseModel):
     cmv_total: Decimal
     nota: str = Field(
         description="Orientação para evitar dupla contagem entre compra no cadastro e lançamentos.",
+    )
+
+
+class VehicleMinSalePriceOut(BaseModel):
+    vehicle_id: UUID
+    purchase_amount_cadastro: Decimal
+    direct_costs_total: Decimal
+    cmv_total: Decimal = Field(description="CMV (compra + despesas diretas do veículo).")
+    allocated_total: Decimal = Field(
+        description="Rateio acumulado de custos da loja atribuído ao veículo."
+    )
+    total_cost: Decimal = Field(description="Custo total = CMV + rateio.")
+    breakeven_price: Decimal = Field(
+        description="Preço mínimo para não ter prejuízo (= custo total)."
+    )
+    min_price_5pct_margin: Decimal = Field(
+        description="Preço mínimo para atingir ≥ 5% de margem sobre o preço de venda."
+    )
+    margin_percent_used: Decimal = Field(
+        description="Percentual de margem mínima usado no cálculo do preço sugerido."
+    )
+    reference_fipe_price: Decimal | None = Field(
+        default=None, description="Referência FIPE registada na ficha (se existir)."
+    )
+    fipe_vs_cost_delta: Decimal | None = Field(
+        default=None,
+        description=(
+            "FIPE − custo total. Positivo = FIPE acima do custo (margem disponível). "
+            "Negativo = FIPE abaixo do custo (venda abaixo do custo para seguir a FIPE)."
+        ),
     )

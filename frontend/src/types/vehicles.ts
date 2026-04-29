@@ -6,9 +6,13 @@ export type VehicleOut = {
   model_year: number | null;
   plate: string | null;
   purchase_amount: string | null;
+  min_sale_margin_percent: string;
   fipe_codigo: string | null;
   reference_fipe_price: string | null;
   fipe_reference_month: string | null;
+  min_sale_total_cost?: string | null;
+  min_sale_price?: string | null;
+  min_sale_fipe_delta?: string | null;
   state: string;
   stock_start_at: string | null;
   assigned_user_id: string | null;
@@ -34,4 +38,18 @@ export type VehicleCmvSummary = {
   by_category: { slug: string; name: string; total: string }[];
   cmv_total: string;
   nota: string;
+};
+
+export type VehicleMinSalePrice = {
+  vehicle_id: string;
+  purchase_amount_cadastro: string;
+  direct_costs_total: string;
+  cmv_total: string;
+  allocated_total: string;
+  total_cost: string;
+  breakeven_price: string;
+  min_price_5pct_margin: string;
+  margin_percent_used: string;
+  reference_fipe_price: string | null;
+  fipe_vs_cost_delta: string | null;
 };

@@ -24,7 +24,7 @@ router = APIRouter(prefix="/simulator", tags=["simulator"])
 async def simulate_purchase_route(
     body: PurchaseSimulationRequest,
     http_client: Annotated[httpx.AsyncClient, Depends(get_brasilapi_client)],
-    _current: Annotated[User, Depends(require_capability(Capability.VEHICLES_READ.value))],
+    _current: Annotated[User, Depends(require_capability(Capability.SIMULATOR_USE.value))],
 ) -> PurchaseSimulationResponse:
     """Simula compra + custos + preço de venda (Épico I1). Não persiste dados."""
     ref = body.reference_fipe_price
