@@ -46,13 +46,14 @@ async def register_tenant(
         token, _user = await auth_service.register_tenant_and_admin(
             session,
             tenant_name=body.tenant_name,
+            cnpj=body.cnpj,
             email=str(body.email),
             password=body.password,
             invite_token=body.invite_token,
         )
     except ValueError as e:
         msg = str(e)
-        if msg == "Este e-mail já está registado.":
+        if msg in {"Este e-mail já está registado.", "Este CNPJ já está registado."}:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=msg) from e
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from e
     return TokenResponse(access_token=token, force_2fa_setup=_user.force_2fa_setup)

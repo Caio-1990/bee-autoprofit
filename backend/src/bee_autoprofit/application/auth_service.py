@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bee_autoprofit.config import get_settings
 from bee_autoprofit.domain.capabilities import VehicleScope
+from bee_autoprofit.domain.cnpj import normalize_and_validate_cnpj
 from bee_autoprofit.domain.user_role import UserRole
 from bee_autoprofit.infrastructure.models.password_reset import PasswordResetToken
 from bee_autoprofit.infrastructure.models.registration_invite import RegistrationInvite
@@ -24,9 +25,6 @@ from bee_autoprofit.infrastructure.models.user import User
 from bee_autoprofit.infrastructure.resend_mail import (
     send_password_reset_email as send_reset_via_resend,
 )
-from bee_autoprofit.infrastructure.smtp_mail import (
-    send_password_reset_email as send_reset_via_smtp,
-)
 from bee_autoprofit.infrastructure.security import (
     TOKEN_USE_2FA_PENDING,
     create_access_token,
@@ -34,6 +32,9 @@ from bee_autoprofit.infrastructure.security import (
     decode_access_token,
     hash_password,
     verify_password,
+)
+from bee_autoprofit.infrastructure.smtp_mail import (
+    send_password_reset_email as send_reset_via_smtp,
 )
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,7 @@ async def _get_valid_registration_invite(
     *,
     raw_token: str,
     email_norm: str,
+    cnpj_norm: str,
 ) -> RegistrationInvite:
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
     row = await session.scalar(
@@ -105,18 +107,35 @@ async def _get_valid_registration_invite(
         raise ValueError("Convite expirado.")
     if row.email != email_norm:
         raise ValueError("Este convite foi emitido para outro e-mail.")
+    if row.tenant_cnpj != cnpj_norm:
+        raise ValueError("Este convite foi emitido para outro CNPJ.")
     return row
 
 
 async def create_registration_invite(
     session: AsyncSession,
     *,
+    tenant_name: str,
+    tenant_cnpj: str,
     email: str,
     expires_in_days: int = 14,
     note: str | None = None,
 ) -> tuple[str, datetime]:
     """Gera token em claro uma vez; persistir só o hash."""
     norm = _normalize_email(email)
+    cnpj_norm = normalize_and_validate_cnpj(tenant_cnpj)
+    tenant_name_clean = tenant_name.strip()
+    if not tenant_name_clean:
+        raise ValueError("Nome da loja é obrigatório.")
+
+    existing_tenant = await session.scalar(select(Tenant).where(Tenant.cnpj == cnpj_norm))
+    if existing_tenant is not None:
+        raise ValueError("Já existe uma loja com este CNPJ.")
+
+    existing_user = await session.scalar(select(User).where(User.email == norm))
+    if existing_user is not None:
+        raise ValueError("Este e-mail já está registado.")
+
     raw = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(raw.encode()).hexdigest()
     expires = datetime.now(UTC) + timedelta(days=expires_in_days)
@@ -126,6 +145,8 @@ async def create_registration_invite(
         if stripped:
             note_clean = stripped[:500]
     row = RegistrationInvite(
+        tenant_name=tenant_name_clean,
+        tenant_cnpj=cnpj_norm,
         email=norm,
         token_hash=token_hash,
         expires_at=expires,
@@ -140,12 +161,17 @@ async def register_tenant_and_admin(
     session: AsyncSession,
     *,
     tenant_name: str,
+    cnpj: str,
     email: str,
     password: str,
     invite_token: str | None = None,
 ) -> tuple[str, User]:
     settings = get_settings()
     norm = _normalize_email(email)
+    cnpj_norm = normalize_and_validate_cnpj(cnpj)
+    tenant_name_clean = tenant_name.strip()
+    if not tenant_name_clean:
+        raise ValueError("Nome da loja é obrigatório.")
     invite_row: RegistrationInvite | None = None
 
     if settings.registration_requires_invite:
@@ -157,13 +183,21 @@ async def register_tenant_and_admin(
             session,
             raw_token=invite_token.strip(),
             email_norm=norm,
+            cnpj_norm=cnpj_norm,
         )
+        if invite_row.tenant_name.strip().casefold() != tenant_name_clean.casefold():
+            raise ValueError("Este convite foi emitido para outro nome de loja.")
+        tenant_name_clean = invite_row.tenant_name.strip()
 
     existing = await session.scalar(select(User).where(User.email == norm))
     if existing is not None:
         raise ValueError("Este e-mail já está registado.")
 
-    tenant = Tenant(name=tenant_name.strip())
+    existing_tenant = await session.scalar(select(Tenant).where(Tenant.cnpj == cnpj_norm))
+    if existing_tenant is not None:
+        raise ValueError("Este CNPJ já está registado.")
+
+    tenant = Tenant(name=tenant_name_clean, cnpj=cnpj_norm)
     session.add(tenant)
     await session.flush()
 
@@ -175,6 +209,7 @@ async def register_tenant_and_admin(
         vehicle_scope=VehicleScope.all.value,
         permission_overrides=None,
         is_active=True,
+        is_superadmin=False,
         force_2fa_setup=True,
     )
     session.add(user)

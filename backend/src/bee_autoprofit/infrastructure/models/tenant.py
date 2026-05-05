@@ -8,12 +8,16 @@ from bee_autoprofit.infrastructure.db import Base
 
 
 class Tenant(Base):
-    """Organização (loja). Tabela de referência sem RLS — isolamento aplica-se às tabelas de negócio."""
+    """Organização (loja).
+
+    Tabela de referência sem RLS; o isolamento aplica-se às tabelas de negócio.
+    """
 
     __tablename__ = "tenants"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    cnpj: Mapped[str] = mapped_column(String(14), nullable=False, unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

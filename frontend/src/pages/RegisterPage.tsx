@@ -28,6 +28,7 @@ export function RegisterPage() {
   const inviteFromUrl = useMemo(() => searchParams.get("invite")?.trim() ?? "", [searchParams]);
 
   const [tenantName, setTenantName] = useState("");
+  const [tenantCnpj, setTenantCnpj] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [inviteToken, setInviteToken] = useState(() => searchParams.get("invite") ?? "");
@@ -89,6 +90,7 @@ export function RegisterPage() {
     try {
       const body: Record<string, string> = {
         tenant_name: tenantName.trim(),
+        cnpj: tenantCnpj.trim(),
         email: email.trim(),
         password,
       };
@@ -177,6 +179,19 @@ export function RegisterPage() {
             />
           </label>
           <label>
+            CNPJ da loja
+            <input
+              type="text"
+              autoComplete="off"
+              value={tenantCnpj}
+              onChange={(e) => setTenantCnpj(e.target.value)}
+              required
+              minLength={14}
+              maxLength={18}
+              placeholder="00.000.000/0000-00"
+            />
+          </label>
+          <label>
             E-mail (admin)
             <input
               type="email"
@@ -206,7 +221,7 @@ export function RegisterPage() {
         <p className="muted" style={{ marginTop: "1rem", marginBottom: 0 }}>
           Já tem conta? <Link to="/login">Iniciar sessão</Link>
           {" · "}
-          <Link to="/superadmin/invites">Emitir convite (equipa)</Link>
+          <Link to="/superadmin/invites">Área superadmin</Link>
         </p>
       </div>
     </div>

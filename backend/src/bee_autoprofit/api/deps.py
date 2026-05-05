@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bee_autoprofit.domain.capabilities import has_capability
+from bee_autoprofit.domain.capabilities import Capability, has_capability
 from bee_autoprofit.domain.ports.crm import CrmPort
 from bee_autoprofit.domain.ports.whatsapp import WhatsAppPort
 from bee_autoprofit.infrastructure.db import get_session_factory
@@ -113,6 +113,17 @@ def require_capabilities(*capabilities: str):
         return current
 
     return _inner
+
+
+async def require_superadmin_user(
+    current: Annotated[User, Depends(get_current_user)],
+) -> User:
+    if not has_capability(current, Capability.SUPERADMIN_MANAGE.value):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sem permissão de superadmin.",
+        )
+    return current
 
 
 async def get_db_with_tenant(

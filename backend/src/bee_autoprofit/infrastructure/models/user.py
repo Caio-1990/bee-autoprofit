@@ -33,6 +33,7 @@ class User(Base):
     # Overrides ao mapa do perfil: {"vehicles.write": false, "finance.read": true}
     permission_overrides: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_superadmin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     totp_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
     totp_backup_codes_hashes: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)

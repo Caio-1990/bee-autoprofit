@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiJson } from "../api/client";
+import { apiJson, ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type { AuthMe } from "../types/authMe";
 
@@ -9,7 +9,7 @@ export type UseAuthMeResult = {
 };
 
 export function useAuthMe(): UseAuthMeResult {
-  const { token } = useAuth();
+  const { token, setToken } = useAuth();
   const [me, setMe] = useState<AuthMe | null | undefined>(undefined);
   const [reloadKey, setReloadKey] = useState(0);
   const refetch = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -27,15 +27,19 @@ export function useAuthMe(): UseAuthMeResult {
           setMe(r);
         }
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (active) {
+          // Evita loop de navegação quando há token expirado/inválido salvo.
+          if (err instanceof ApiError && err.status === 401) {
+            setToken(null);
+          }
           setMe(null);
         }
       });
     return () => {
       active = false;
     };
-  }, [token, reloadKey]);
+  }, [token, reloadKey, setToken]);
 
   return { me, refetch };
 }

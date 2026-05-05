@@ -23,6 +23,7 @@ class Capability(StrEnum):
     SETTINGS_READ = "settings.read"
     SETTINGS_WRITE = "settings.write"
     SIMULATOR_USE = "simulator.use"
+    SUPERADMIN_MANAGE = "superadmin.manage"
 
 
 class VehicleScope(StrEnum):
@@ -91,6 +92,8 @@ def effective_capabilities(user: User) -> set[str]:
             base_str.add(k)
         elif allowed is False:
             base_str.discard(k)
+    if user.is_superadmin:
+        base_str.add(Capability.SUPERADMIN_MANAGE.value)
     return base_str
 
 

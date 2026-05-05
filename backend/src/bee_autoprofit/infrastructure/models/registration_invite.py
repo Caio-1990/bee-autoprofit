@@ -16,6 +16,8 @@ class RegistrationInvite(Base):
     __tablename__ = "registration_invites"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    tenant_cnpj: Mapped[str] = mapped_column(String(14), nullable=False, index=True)
     email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

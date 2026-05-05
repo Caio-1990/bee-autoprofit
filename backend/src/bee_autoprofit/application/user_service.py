@@ -63,6 +63,7 @@ async def create_user(
         vehicle_scope=vs,
         permission_overrides=permission_overrides,
         is_active=True,
+        is_superadmin=False,
         force_2fa_setup=True,
     )
     session.add(user)

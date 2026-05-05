@@ -3,16 +3,26 @@ import { Link } from "react-router-dom";
 import { HelpTip } from "../components/HelpTip";
 import { PwaInstallButton } from "../components/PwaInstallButton";
 import { apiJson, ApiError } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import { useAuthMe } from "../hooks/useAuthMe";
 
 type CreateInviteResponse = {
   invite_token: string;
   expires_at: string;
+  tenant_name: string;
+  tenant_cnpj: string;
   email: string;
   register_path?: string;
 };
 
 export function SuperadminInvitesPage() {
+  const { token } = useAuth();
+  const { me } = useAuthMe();
+  const canManage = me?.capabilities?.includes("superadmin.manage") === true;
+
   const [secret, setSecret] = useState("");
+  const [tenantName, setTenantName] = useState("");
+  const [tenantCnpj, setTenantCnpj] = useState("");
   const [email, setEmail] = useState("");
   const [expiresInDays, setExpiresInDays] = useState(14);
   const [note, setNote] = useState("");
@@ -20,26 +30,29 @@ export function SuperadminInvitesPage() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<CreateInviteResponse | null>(null);
 
-  const registerBase = `${window.location.origin.replace(/\/$/, "")}/register`;
-
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setResult(null);
-    if (!secret.trim()) {
-      setError("Indique o segredo de superadmin (cabeçalho X-Bee-Superadmin-Secret no servidor).");
+    if (!token) {
+      setError("Inicie sessão com utilizador superadmin para emitir convites.");
       return;
     }
     setLoading(true);
     try {
       const headers = new Headers();
-      headers.set("X-Bee-Superadmin-Secret", secret.trim());
+      if (secret.trim()) {
+        headers.set("X-Bee-Superadmin-Secret", secret.trim());
+      }
       const res = await apiJson<CreateInviteResponse>(
         "/superadmin/registration-invites",
         {
           method: "POST",
+          token,
           headers,
           body: JSON.stringify({
+            tenant_name: tenantName.trim(),
+            tenant_cnpj: tenantCnpj.trim(),
             email: email.trim(),
             expires_in_days: expiresInDays,
             note: note.trim() || null,
@@ -48,7 +61,11 @@ export function SuperadminInvitesPage() {
       );
       setResult(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Falha ao emitir convite.");
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Falha ao emitir convite. Verifique as permissões do utilizador.",
+      );
     } finally {
       setLoading(false);
     }
@@ -56,8 +73,46 @@ export function SuperadminInvitesPage() {
 
   const inviteLink =
     result != null
-      ? `${registerBase}?invite=${encodeURIComponent(result.invite_token)}`
+      ? `${window.location.origin.replace(/\/$/, "")}${result.register_path ?? "/register?invite="}${encodeURIComponent(result.invite_token)}`
       : null;
+
+  if (!token) {
+    return (
+      <div className="login-page">
+        <div className="login-card">
+          <h1>Convites de registo</h1>
+          <p className="muted">Inicie sessão com o seu utilizador superadmin para emitir convites.</p>
+          <p className="muted" style={{ marginBottom: 0 }}>
+            <Link to="/login">Ir para login</Link>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (me === undefined) {
+    return (
+      <div className="login-page">
+        <div className="login-card">
+          <p className="muted">A validar permissões…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!canManage) {
+    return (
+      <div className="login-page">
+        <div className="login-card">
+          <h1>Convites de registo</h1>
+          <p className="muted">Este utilizador não tem permissão de superadmin.</p>
+          <p className="muted" style={{ marginBottom: 0 }}>
+            <Link to="/">Voltar ao painel</Link>
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="login-page">
@@ -70,20 +125,45 @@ export function SuperadminInvitesPage() {
           <span>Área restrita para emitir convites de registo de loja.</span>
           <HelpTip label="Segurança do segredo">
             <span>
-              O segredo deve coincidir com o valor configurado no servidor para esta função. Não fica guardado no
-              browser — só é enviado quando submete o formulário.
+              O acesso é controlado por sessão de superadmin. Se o servidor tiver um segredo extra configurado, preencha
+              abaixo para segunda camada de proteção.
             </span>
           </HelpTip>
         </p>
         <form onSubmit={onSubmit} className="form-stack">
           <label>
-            Segredo superadmin
+            Segredo adicional (opcional)
             <input
               type="password"
               autoComplete="off"
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
               placeholder="Chave fornecida pela equipa técnica"
+            />
+          </label>
+          <label>
+            Nome da loja
+            <input
+              type="text"
+              autoComplete="organization"
+              value={tenantName}
+              onChange={(e) => setTenantName(e.target.value)}
+              required
+              minLength={1}
+              maxLength={255}
+            />
+          </label>
+          <label>
+            CNPJ da loja
+            <input
+              type="text"
+              autoComplete="off"
+              value={tenantCnpj}
+              onChange={(e) => setTenantCnpj(e.target.value)}
+              required
+              placeholder="00.000.000/0000-00"
+              minLength={14}
+              maxLength={18}
             />
           </label>
           <label>
@@ -126,7 +206,8 @@ export function SuperadminInvitesPage() {
         {result != null && inviteLink != null ? (
           <div className="form-stack" style={{ marginTop: "1.25rem" }}>
             <p className="muted" style={{ marginBottom: 0 }}>
-              Convite para <strong>{result.email}</strong> · expira{" "}
+              Loja <strong>{result.tenant_name}</strong> ({result.tenant_cnpj}) · admin{" "}
+              <strong>{result.email}</strong> · expira{" "}
               {new Date(result.expires_at).toLocaleString()}
             </p>
             <label>
