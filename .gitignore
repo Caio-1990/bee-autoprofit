@@ -24,4 +24,4 @@ Thumbs.db
 
 # Internos
 _bmad/
-_bmad-output/
+# _bmad-output/ — versionado (PRD, arquitectura, project-context) para alinhamento da equipa
