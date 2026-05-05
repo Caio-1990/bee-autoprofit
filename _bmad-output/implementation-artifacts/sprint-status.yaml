@@ -1,0 +1,111 @@
+# generated: 2026-04-24T12:00:00
+# last_updated: 2026-04-28T15:05:00
+# project: LojaParola
+# project_key: NOKEY
+# tracking_system: file-system
+# story_location: _bmad-output/implementation-artifacts (relativo à raiz do repositório)
+#
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Epic Status Transitions:
+#   - backlog → in-progress: Automatically when first story is created (via create-story)
+#   - in-progress → done: Manually when all stories reach 'done' status
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+#
+# WORKFLOW NOTES:
+# ===============
+# - Histórias com **Estado: implementado** no doc de épicos → done onde já aplicável.
+# - Ficheiro de história detectado: f-1-lancamentos-de-custo-no-veiculo.md (não rebaixa status existente).
+# - Re-correr sprint-planning após create-story para novas chaves.
+
+generated: "2026-04-24T12:00:00"
+last_updated: "2026-04-28T15:05:00"
+project: LojaParola
+project_key: NOKEY
+tracking_system: file-system
+story_location: "_bmad-output/implementation-artifacts"
+
+development_status:
+  epic-a: done
+  a-1-monorepo-backend-inicial: done
+  a-2-migracoes-e-conexao-postgresql: done
+  a-3-tenant-e-sessao-rls: done
+  epic-a-retrospective: optional
+
+  epic-b: done
+  b-1-registo-e-autenticacao-jwt: done
+  b-2-esqueci-minha-senha: done
+  b-3-modelo-de-utilizador-ligado-ao-tenant: done
+  epic-b-retrospective: optional
+
+  epic-c: done
+  c-1-perfis-e-permissoes-base: done
+  c-2-ambito-de-veiculos-por-utilizador: done
+  c-3-ui-de-checklist-de-funcionalidades-faseada: done
+  epic-c-retrospective: optional
+
+  epic-d: done
+  d-1-cadastro-de-veiculo-em-rascunho: done
+  d-2-transicoes-de-estado-com-validacao: done
+  d-3-historico-append-only-e-stock-start: done
+  d-4-kpis-temporais-no-backend: done
+  epic-d-retrospective: optional
+
+  epic-e: done
+  e-1-crud-de-lancamentos-com-regras-minimas: done
+  e-2-relatorios-por-modo-caixa-vs-competencia: done
+  e-3-sessao-de-caixa-do-dia-abertura-fecho-historico: done
+  e-4-conferencia-do-caixa-lancamentos-da-data-e-impressao: done
+  epic-e-retrospective: optional
+
+  epic-f: done
+  f-1-lancamentos-de-custo-no-veiculo: done
+  epic-f-retrospective: optional
+
+  epic-g: done
+  g-1-lancamentos-de-custos-da-loja: done
+  g-2-job-de-rateio-mensal: done
+  epic-g-retrospective: optional
+
+  epic-h: done
+  h-1-fecho-de-venda: done
+  h-2-comissao-e-metas: done
+  h-3-estorno-financeiro-sem-mudar-estado: done
+  epic-h-retrospective: optional
+
+  epic-i: done
+  i-1-simulador-stateless-na-api: done
+  epic-i-retrospective: optional
+
+  epic-j: done
+  j-1-consulta-com-cache-e-erro-tratado: done
+  j-2-indicadores-comparativos-no-dashboard: done
+  epic-j-retrospective: optional
+
+  epic-k: done
+  k-1-dashboard-principal: done
+  epic-k-retrospective: optional
+
+  epic-l: done
+  l-1-shell-autenticado-e-tema: done
+  l-2-pwa-instalacao-via-browser-opcional: done
+  epic-l-retrospective: optional
+
+  epic-m: done
+  m-1-stubs-de-adapters: done
+  epic-m-retrospective: optional
