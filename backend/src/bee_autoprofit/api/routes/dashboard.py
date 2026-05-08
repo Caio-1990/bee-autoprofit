@@ -8,9 +8,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bee_autoprofit.api.deps import get_db_with_tenant, require_capabilities
+from bee_autoprofit.api.deps import get_db_with_tenant, require_capabilities, require_capability
 from bee_autoprofit.api.schemas.dashboard import (
     DashboardOverviewOut,
+    InventoryValueSummaryOut,
+    VehicleInventoryItemOut,
     VehicleProfitabilityListOut,
     VehicleProfitabilityRowOut,
 )
@@ -27,6 +29,7 @@ from bee_autoprofit.application.dashboard_profitability_service import (
     ProfitabilitySort,
     list_sold_profitability,
 )
+from bee_autoprofit.application.dashboard_service import get_inventory_value_summary
 from bee_autoprofit.application.vehicle_cmv_service import cmv_nota
 from bee_autoprofit.domain.capabilities import Capability
 from bee_autoprofit.domain.finance import FinanceReportMode
@@ -132,6 +135,38 @@ async def dashboard_overview(
         finance_report=finance_block,
         vehicle_kpis=vehicle_block,
         sales_calendar=sales_block,
+    )
+
+
+@router.get("/inventory-value", response_model=InventoryValueSummaryOut)
+async def dashboard_inventory_value(
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[User, Depends(require_capability(Capability.DASHBOARD_VIEW.value))],
+) -> InventoryValueSummaryOut:
+    """
+    Épico Q: totais de valor de stock (não vendido): preço planejado ou custo total vs referências FIPE.
+    """
+    data = await get_inventory_value_summary(session, user=current)
+    return InventoryValueSummaryOut(
+        total_planned_value=data.total_planned_value,
+        total_fipe_value=data.total_fipe_value,
+        difference=data.difference,
+        difference_percentage=data.difference_percentage,
+        vehicle_count=data.vehicle_count,
+        vehicles_without_planned_price=data.vehicles_without_planned_price,
+        breakdown=[
+            VehicleInventoryItemOut(
+                vehicle_id=row.vehicle_id,
+                plate=row.plate,
+                brand=row.brand,
+                model=row.model,
+                planned_sale_price=row.planned_sale_price,
+                fipe_price=row.fipe_price,
+                total_cost=row.total_cost,
+                using_cost_as_fallback=row.using_cost_as_fallback,
+            )
+            for row in data.breakdown
+        ],
     )
 
 

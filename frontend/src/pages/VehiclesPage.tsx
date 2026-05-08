@@ -2,12 +2,16 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiJson, ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useAuthMe } from "../hooks/useAuthMe";
+import { useRevendamaisImport } from "../hooks/useRevendamaisImport";
 import { VEHICLE_STATE_LABEL } from "../domain/vehicleState";
 import { formatBRL } from "../lib/format";
 import type { VehicleOut } from "../types/vehicles";
 
 export function VehiclesPage() {
   const { token } = useAuth();
+  const { me } = useAuthMe();
+  const canSyncCrm = me?.capabilities?.includes("integrations.manage") === true;
   const navigate = useNavigate();
   const [rows, setRows] = useState<VehicleOut[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -18,6 +22,7 @@ export function VehiclesPage() {
   const [modelYear, setModelYear] = useState("");
   const [plate, setPlate] = useState("");
   const [purchaseAmount, setPurchaseAmount] = useState("");
+  const [plannedSalePrice, setPlannedSalePrice] = useState("");
   const [minSaleMarginPercent, setMinSaleMarginPercent] = useState("5");
   const [createErr, setCreateErr] = useState<string | null>(null);
   const [createSubmitting, setCreateSubmitting] = useState(false);
@@ -35,6 +40,14 @@ export function VehiclesPage() {
       setRows([]);
     }
   }, [token]);
+
+  const {
+    busy: crmBusy,
+    message: crmMsg,
+    error: crmErr,
+    run: runCrmSync,
+    clearFeedback: clearCrmFeedback,
+  } = useRevendamaisImport(token, loadList);
 
   useEffect(() => {
     void loadList();
@@ -89,6 +102,10 @@ export function VehiclesPage() {
       if (purchaseAmount.trim()) {
         body.purchase_amount = purchaseAmount.trim().replace(",", ".");
       }
+      const plan = plannedSalePrice.trim().replace(/\s/g, "").replace(",", ".");
+      if (plan) {
+        body.planned_sale_price = plan;
+      }
       if (minSaleMarginPercent.trim()) {
         body.min_sale_margin_percent = minSaleMarginPercent.trim().replace(",", ".");
       }
@@ -102,6 +119,7 @@ export function VehiclesPage() {
       setModelYear("");
       setPlate("");
       setPurchaseAmount("");
+      setPlannedSalePrice("");
       setMinSaleMarginPercent("5");
       setShowCreate(false);
       await loadList();
@@ -126,20 +144,40 @@ export function VehiclesPage() {
       <div className="vehicles-page-header">
         <h1>Veículos</h1>
         {rows !== null ? (
-          <button
-            type="button"
-            className="btn primary btn-pill"
-            onClick={() => {
-              setShowCreate((v) => !v);
-              setCreateErr(null);
-            }}
-          >
-            {showCreate ? "Fechar" : "Novo veículo"}
-          </button>
+          <div className="vehicles-page-actions">
+            {canSyncCrm ? (
+              <button
+                type="button"
+                className="btn btn-pill"
+                disabled={crmBusy}
+                onClick={() => {
+                  if (!window.confirm("Sincronizar veículos com o CRM Revendamais?")) {
+                    return;
+                  }
+                  clearCrmFeedback();
+                  void runCrmSync();
+                }}
+              >
+                {crmBusy ? "A sincronizar…" : "Sincronizar CRM"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn primary btn-pill"
+              onClick={() => {
+                setShowCreate((v) => !v);
+                setCreateErr(null);
+              }}
+            >
+              {showCreate ? "Fechar" : "Novo veículo"}
+            </button>
+          </div>
         ) : null}
       </div>
 
       {error ? <p className="error">{error}</p> : null}
+      {crmErr ? <p className="error">{crmErr}</p> : null}
+      {crmMsg ? <p className="muted">{crmMsg}</p> : null}
       {rows === null && !error ? <p className="muted">A carregar…</p> : null}
 
       {showCreate && rows !== null ? (
@@ -177,7 +215,20 @@ export function VehiclesPage() {
                 inputMode="decimal"
               />
             </label>
+            <label>
+              Valor de venda planejado (opcional)
+              <input
+                value={plannedSalePrice}
+                onChange={(e) => setPlannedSalePrice(e.target.value)}
+                placeholder="R$ 0,00"
+                inputMode="decimal"
+                aria-describedby="vehicles-planned-sale-help"
+              />
+            </label>
           </div>
+          <p id="vehicles-planned-sale-help" className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
+            Preço que você pretende vender este veículo.
+          </p>
           <div className="form-row">
             <label>
               Ano modelo
@@ -232,7 +283,10 @@ export function VehiclesPage() {
             <li key={v.id} className="vehicle-list-item">
               <Link to={`/vehicles/${v.id}`} className="vehicle-row-link">
                 <span className="vehicle-row-title">
-                  <strong>{v.brand}</strong> {v.model}
+                  <strong>{v.brand}</strong> {v.model}{" "}
+                  <span className="vehicle-origin-pill" data-origin={v.imported_from ?? "manual"}>
+                    {v.imported_from === "revendamais" ? "CRM" : "Manual"}
+                  </span>
                 </span>
                 <span className="muted vehicle-row-meta">
                   {VEHICLE_STATE_LABEL[v.state] ?? v.state}
@@ -247,6 +301,11 @@ export function VehiclesPage() {
                   {v.min_sale_price != null ? (
                     <span> · mínimo venda {formatBRL(v.min_sale_price)}</span>
                   ) : null}
+                  {v.planned_sale_price != null && v.planned_sale_price !== "" ? (
+                    <span> · planejado {formatBRL(v.planned_sale_price)}</span>
+                  ) : (
+                    <span> · planejado —</span>
+                  )}
                   {v.min_sale_fipe_delta != null ? (
                     <span
                       style={{

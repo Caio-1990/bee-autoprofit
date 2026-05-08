@@ -7,7 +7,10 @@ export function SettingsLayout() {
   const canTeam = me?.capabilities?.includes("users.read") === true || me?.capabilities?.includes("users.manage") === true;
   const canInvite = me?.capabilities?.includes("users.manage") === true;
   const canSales = me?.capabilities?.includes("settings.read") === true || me?.capabilities?.includes("settings.write") === true;
-  const showSettingsNav = canTeam || canInvite || canSales;
+  const canBankAccounts = me?.capabilities?.includes("finance.read") === true;
+  const canIntegrations =
+    me?.capabilities?.includes("integrations.manage") === true && me?.tenant_crm_integration_enabled === true;
+  const showSettingsNav = canTeam || canInvite || canSales || canBankAccounts || canIntegrations;
 
   return (
     <div className="settings-layout">
@@ -56,6 +59,22 @@ export function SettingsLayout() {
             className={({ isActive }) => `settings-subnav__link${isActive ? " is-active" : ""}`}
           >
             Metas e comissões
+          </NavLink>
+        ) : null}
+        {canBankAccounts ? (
+          <NavLink
+            to="/settings/bank-accounts"
+            className={({ isActive }) => `settings-subnav__link${isActive ? " is-active" : ""}`}
+          >
+            Contas bancárias
+          </NavLink>
+        ) : null}
+        {canIntegrations ? (
+          <NavLink
+            to="/settings/integrations"
+            className={({ isActive }) => `settings-subnav__link${isActive ? " is-active" : ""}`}
+          >
+            Integrações
           </NavLink>
         ) : null}
       </nav>

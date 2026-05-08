@@ -157,6 +157,39 @@ Recursos exemplificativos (não exaustivo): `tenants`, `users`, `superadmin/regi
 
 - Pacote `integrations/` com interfaces `CrmPort`, `WhatsAppPort`; implementações no-op até haver credenciais.
 
+### 11.1 RevendaMais: notificações em tempo real
+
+A importação XML RevendaMais usa processamento assíncrono com ARQ e entrega de status por WebSocket, eliminando o polling HTTP periódico que consultava `GET /integrations/import-logs/{id}/status`.
+
+Fluxo implementado:
+
+1. O frontend inicia a importação em `POST /api/v1/integrations/revendamais/import` e abre `wss://<host>/ws/import-status?token=JWT`.
+2. A API FastAPI autentica o JWT no handshake WebSocket e registra a conexão em `ConnectionManager` por `tenant_id`.
+3. O worker ARQ executa `crm_import_service.schedule_import_and_run_in_background()` e publica eventos no Redis Pub/Sub, canal `import_events`, usando a conexão Redis nativa do ARQ (`ctx["redis"]`).
+4. O `WebSocketManager` escuta `import_events`, valida `tenant_id` do payload e faz broadcast apenas para conexões daquele tenant.
+5. O frontend desempacota `payload.data`, filtra por `data.importLogId`, atualiza a UI, encerra loading em `completed`/`failed` e recarrega os dados relevantes.
+
+Payload canônico de evento:
+
+```json
+{
+  "type": "import_status_update",
+  "tenant_id": "uuid",
+  "data": {
+    "importLogId": "uuid",
+    "log_id": "uuid",
+    "import_log_id": "uuid",
+    "status": "completed",
+    "vehicles_created": 37,
+    "vehicles_updated": 0,
+    "vehicles_skipped": 0,
+    "error_message": null
+  }
+}
+```
+
+Estados publicados: `running` durante progresso (a cada 25 veículos), `completed` após commit da transação da importação e `failed` em exceções. O worker mantém logs explícitos antes/depois do `redis.publish` para diagnóstico operacional.
+
 ---
 
 ## 12. Observabilidade e operações

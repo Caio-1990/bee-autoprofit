@@ -79,12 +79,18 @@ async def create_vehicle(
     model_year: int | None,
     plate: str | None,
     purchase_amount: Decimal | None,
+    planned_sale_price: Decimal | None = None,
     assigned_user_id: UUID | None,
     notes: str | None,
     fipe_codigo: str | None = None,
     reference_fipe_price: Decimal | None = None,
     fipe_reference_month: str | None = None,
     min_sale_margin_percent: Decimal = Decimal("5.00"),
+    mileage_km: int | None = None,
+    color: str | None = None,
+    fuel_type: str | None = None,
+    transmission: str | None = None,
+    external_reference: str | None = None,
 ) -> Vehicle:
     if assigned_user_id is not None:
         assignee = await session.get(User, assigned_user_id)
@@ -103,6 +109,7 @@ async def create_vehicle(
         model_year=model_year,
         plate=plate.strip() if plate else None,
         purchase_amount=purchase_amount,
+        planned_sale_price=planned_sale_price,
         fipe_codigo=fc,
         reference_fipe_price=reference_fipe_price,
         fipe_reference_month=frm,
@@ -111,6 +118,11 @@ async def create_vehicle(
         stock_start_at=None,
         assigned_user_id=assigned_user_id,
         notes=notes,
+        mileage_km=mileage_km,
+        color=str(color).strip() if color else None,
+        fuel_type=str(fuel_type).strip() if fuel_type else None,
+        transmission=str(transmission).strip() if transmission else None,
+        external_reference=str(external_reference).strip() if external_reference else None,
         created_at=now,
         updated_at=now,
     )
@@ -136,6 +148,8 @@ async def update_vehicle_fields(
         vehicle.plate = str(patch["plate"]).strip() if patch["plate"] else None
     if "purchase_amount" in patch:
         vehicle.purchase_amount = patch["purchase_amount"]
+    if "planned_sale_price" in patch:
+        vehicle.planned_sale_price = patch["planned_sale_price"]
     if "notes" in patch:
         vehicle.notes = patch["notes"]
     if "assigned_user_id" in patch:
@@ -156,6 +170,20 @@ async def update_vehicle_fields(
         vehicle.fipe_reference_month = str(m).strip() if m else None
     if "min_sale_margin_percent" in patch and patch["min_sale_margin_percent"] is not None:
         vehicle.min_sale_margin_percent = patch["min_sale_margin_percent"]
+    if "mileage_km" in patch:
+        vehicle.mileage_km = patch["mileage_km"]
+    if "color" in patch:
+        vehicle.color = str(patch["color"]).strip() if patch["color"] else None
+    if "fuel_type" in patch:
+        vehicle.fuel_type = str(patch["fuel_type"]).strip() if patch["fuel_type"] else None
+    if "transmission" in patch:
+        vehicle.transmission = str(patch["transmission"]).strip() if patch["transmission"] else None
+    if "external_reference" in patch:
+        vehicle.external_reference = (
+            str(patch["external_reference"]).strip() if patch["external_reference"] else None
+        )
+    if "imported_from" in patch:
+        vehicle.imported_from = str(patch["imported_from"]).strip() if patch["imported_from"] else None
 
     vehicle.updated_at = _utcnow()
     await session.flush()

@@ -21,6 +21,12 @@ import { SecuritySettingsPage } from "./pages/SecuritySettingsPage";
 import { TeamUsersPage } from "./pages/TeamUsersPage";
 import { VehicleDetailPage } from "./pages/VehicleDetailPage";
 import { VehiclesPage } from "./pages/VehiclesPage";
+import { BankAccountsPage } from "./pages/BankAccountsPage";
+import { IntegrationsPage } from "./pages/IntegrationsPage";
+import { EmployeeDetailPage } from "./pages/EmployeeDetailPage";
+import { CommissionsPage } from "./pages/CommissionsPage";
+import { EmployeesPage } from "./pages/EmployeesPage";
+import { SalesPerformancePage } from "./pages/SalesPerformancePage";
 
 export default function App() {
   useEffect(() => {
@@ -42,6 +48,10 @@ export default function App() {
             <Route index element={<DashboardPage />} />
             <Route path="vehicles" element={<VehiclesPage />} />
             <Route path="vehicles/:vehicleId" element={<VehicleDetailPage />} />
+            <Route path="employees" element={<EmployeesPage />} />
+            <Route path="employees/:id" element={<EmployeeDetailPage />} />
+            <Route path="commissions" element={<CommissionsPage />} />
+            <Route path="performance" element={<SalesPerformancePage />} />
             <Route path="finance" element={<FinancePage />} />
             <Route path="simulator" element={<SimulatorPage />} />
             <Route path="account/seguranca" element={<SecuritySettingsPage />} />
@@ -50,6 +60,8 @@ export default function App() {
               <Route path="team" element={<TeamUsersPage />} />
               <Route path="invite" element={<TeamInvitePage />} />
               <Route path="sales" element={<SalesSettingsPage />} />
+              <Route path="bank-accounts" element={<BankAccountsPage />} />
+              <Route path="integrations" element={<IntegrationsPage />} />
             </Route>
             <Route path="team/users" element={<Navigate to="/settings/team" replace />} />
             <Route path="team/invite" element={<Navigate to="/settings/invite" replace />} />

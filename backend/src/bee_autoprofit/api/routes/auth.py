@@ -26,6 +26,7 @@ from bee_autoprofit.api.schemas.user_invites import (
 from bee_autoprofit.application import auth_service, tenant_user_invite_service
 from bee_autoprofit.config import get_settings
 from bee_autoprofit.domain.capabilities import effective_capabilities
+from bee_autoprofit.infrastructure.models.tenant import Tenant
 from bee_autoprofit.infrastructure.models.user import User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -50,6 +51,7 @@ async def register_tenant(
             email=str(body.email),
             password=body.password,
             invite_token=body.invite_token,
+            enable_crm_integration=body.enable_crm_integration,
         )
     except ValueError as e:
         msg = str(e)
@@ -100,8 +102,12 @@ async def login_two_factor(
 
 
 @router.get("/me", response_model=UserResponse)
-async def me(current: Annotated[User, Depends(get_current_user)]) -> UserResponse:
+async def me(
+    current: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> UserResponse:
     caps = sorted(effective_capabilities(current))
+    tenant = await session.get(Tenant, current.tenant_id)
     return UserResponse(
         id=current.id,
         tenant_id=current.tenant_id,
@@ -113,6 +119,7 @@ async def me(current: Annotated[User, Depends(get_current_user)]) -> UserRespons
         totp_enabled=current.totp_enabled,
         force_2fa_setup=current.force_2fa_setup,
         capabilities=caps,
+        tenant_crm_integration_enabled=bool(tenant.crm_integration_enabled) if tenant else False,
     )
 
 

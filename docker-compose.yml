@@ -1,0 +1,69 @@
+# Stack de exemplo: Postgres + Redis + API + worker ARQ (importação Revendamais).
+# Ajuste variáveis e segredos antes de usar em produção.
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: bee_autoprofit
+    ports:
+      - "5432:5432"
+    volumes:
+      - bee_pg_data:/var/lib/postgresql/data
+    networks:
+      - bee_network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - bee_network
+
+  api:
+    build: ./backend
+    command:
+      [
+        "uvicorn",
+        "bee_autoprofit.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--app-dir",
+        "src",
+      ]
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/bee_autoprofit
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-change-me-in-production}
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - bee_network
+
+  worker:
+    build: ./backend
+    command: ["arq", "bee_autoprofit.worker.WorkerSettings"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/bee_autoprofit
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - bee_network
+
+volumes:
+  bee_pg_data:
+
+networks:
+  bee_network:
+    driver: bridge

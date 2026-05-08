@@ -9,6 +9,7 @@ class CreateRegistrationInviteRequest(BaseModel):
     tenant_name: str = Field(..., min_length=1, max_length=255)
     tenant_cnpj: str = Field(..., min_length=14, max_length=18)
     email: EmailStr
+    enable_crm_integration: bool = False
     expires_in_days: int = Field(default=14, ge=1, le=90)
     note: str | None = Field(default=None, max_length=500)
 
@@ -34,4 +35,5 @@ class CreateRegistrationInviteResponse(BaseModel):
     tenant_name: str
     tenant_cnpj: str
     email: str
+    enable_crm_integration: bool = False
     register_path: str = "/register?invite="

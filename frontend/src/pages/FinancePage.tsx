@@ -1,13 +1,17 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { HelpTip } from "../components/HelpTip";
+import { FinancialEntryEditFullscreen } from "../components/FinancialEntryEditFullscreen";
+import { FinancialEntryEditHistory } from "../components/FinancialEntryEditHistory";
 import { apiJson, ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useAuthMe } from "../hooks/useAuthMe";
 import { currentMonthInputValue, formatBRL, monthRangeISO } from "../lib/format";
 import type {
   AllocationRunDetail,
-  CashDayDetail,
-  DailyCashSession,
+  BankAccount,
+  CashRegister,
+  CashRegisterSummary,
   FinanceReportSummary,
   FinancialEntry,
   FinancialEntryCreateResponse,
@@ -32,14 +36,6 @@ const SERIES_LABEL: Record<string, string> = {
   recorrente: "Recorrente",
 };
 
-function todayLocalISODate(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 /** `day_share` decimal 0–1 → texto percentual (pt-BR). */
 function formatDaySharePercent(dayShare: string): string {
   const n = Number.parseFloat(dayShare);
@@ -49,24 +45,8 @@ function formatDaySharePercent(dayShare: string): string {
   return `${(n * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}%`;
 }
 
-/** Se o fecho físico difere do esperado em ≥ este valor (R$), pede confirmação. */
-const CASH_CLOSE_CONFIRM_DIFF_BRL = 50;
-
 function parseDecimalInput(s: string): number {
   return Number(s.replace(/\s/g, "").replace(",", "."));
-}
-
-/** `yyyy-mm-dd` ou ISO → `dd/mm/aaaa` (só a parte data). */
-function formatDateBR(iso: string | null | undefined): string {
-  if (!iso) {
-    return "—";
-  }
-  const day = iso.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-    return iso;
-  }
-  const [y, m, d] = day.split("-");
-  return `${d}/${m}/${y}`;
 }
 
 function statusOptionsForTipo(tipo: "receita" | "despesa"): { value: string; label: string }[] {
@@ -84,26 +64,13 @@ function statusOptionsForTipo(tipo: "receita" | "despesa"): { value: string; lab
 
 export function FinancePage() {
   const { token } = useAuth();
+  const { me } = useAuthMe();
   const [period, setPeriod] = useState(currentMonthInputValue);
   const [mode, setMode] = useState<"caixa" | "competencia">("competencia");
   const [summary, setSummary] = useState<FinanceReportSummary | null>(null);
   const [entries, setEntries] = useState<FinancialEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const [cashDayDate, setCashDayDate] = useState(todayLocalISODate);
-  const [cashDayDetail, setCashDayDetail] = useState<CashDayDetail | null>(null);
-  const [cashDayErr, setCashDayErr] = useState<string | null>(null);
-  const [cashDayLoading, setCashDayLoading] = useState(false);
-  const [cashOpenBalance, setCashOpenBalance] = useState("0");
-  const [cashOpenNotes, setCashOpenNotes] = useState("");
-  const [cashCloseBalance, setCashCloseBalance] = useState("");
-  const [cashCloseNotes, setCashCloseNotes] = useState("");
-  const [cashSubmitting, setCashSubmitting] = useState(false);
-  const [cashSessionsList, setCashSessionsList] = useState<DailyCashSession[] | null>(null);
-  const [cashDayEntries, setCashDayEntries] = useState<FinancialEntry[] | null>(null);
-  const [cashDayEntriesLoading, setCashDayEntriesLoading] = useState(false);
-  const cashDayDetailsElRef = useRef<HTMLDetailsElement>(null);
 
   const range = useMemo(() => monthRangeISO(period), [period]);
 
@@ -146,122 +113,18 @@ export function FinancePage() {
     void loadData();
   }, [loadData]);
 
-  const loadCashDayEntries = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    setCashDayEntriesLoading(true);
-    try {
-      const rows = await apiJson<FinancialEntry[]>(`/finance/cash-day/${cashDayDate}/entries`, {
-        token,
-      });
-      setCashDayEntries(rows);
-    } catch {
-      setCashDayEntries([]);
-    } finally {
-      setCashDayEntriesLoading(false);
-    }
-  }, [token, cashDayDate]);
-
-  const loadCashDayEntriesRef = useRef(loadCashDayEntries);
-  loadCashDayEntriesRef.current = loadCashDayEntries;
-
-  const cashDayEntriesListTotals = useMemo(() => {
-    if (!cashDayEntries?.length) {
-      return null;
-    }
-    let receitas = 0;
-    let despesas = 0;
-    for (const row of cashDayEntries) {
-      const n = parseDecimalInput(String(row.amount));
-      if (!Number.isFinite(n)) {
-        continue;
-      }
-      if (row.tipo === "receita") {
-        receitas += n;
-      } else if (row.tipo === "despesa") {
-        despesas += n;
-      }
-    }
-    return { receitas, despesas, saldo: receitas - despesas };
-  }, [cashDayEntries]);
-
-  useEffect(() => {
-    const onBeforePrint = () => {
-      const el = cashDayDetailsElRef.current;
-      if (el) {
-        el.open = true;
-      }
-      if (token) {
-        void loadCashDayEntriesRef.current();
-      }
-    };
-    window.addEventListener("beforeprint", onBeforePrint);
-    return () => window.removeEventListener("beforeprint", onBeforePrint);
-  }, [token]);
-
-  const loadCashDay = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    setCashDayLoading(true);
-    setCashDayErr(null);
-    try {
-      const d = await apiJson<CashDayDetail>(`/finance/cash-day/${cashDayDate}`, { token });
-      setCashDayDetail(d);
-      void loadCashDayEntriesRef.current();
-    } catch (e) {
-      setCashDayDetail(null);
-      if (e instanceof ApiError && e.status === 403) {
-        setCashDayErr("Sem permissão para ver o caixa do dia.");
-      } else {
-        setCashDayErr(e instanceof ApiError ? e.message : "Erro ao carregar caixa do dia.");
-      }
-    } finally {
-      setCashDayLoading(false);
-    }
-  }, [token, cashDayDate]);
-
-  useEffect(() => {
-    void loadCashDay();
-  }, [loadCashDay]);
-
-  const loadCashSessions = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    try {
-      const rows = await apiJson<DailyCashSession[]>(`/finance/cash-sessions?limit=40`, { token });
-      setCashSessionsList(rows);
-    } catch {
-      setCashSessionsList([]);
-    }
-  }, [token]);
-
-  useEffect(() => {
-    void loadCashSessions();
-  }, [loadCashSessions]);
-
-  useEffect(() => {
-    setCashCloseBalance("");
-    setCashDayEntries(null);
-  }, [cashDayDate]);
-
-  useEffect(() => {
-    if (!cashDayDetail?.session || cashDayDetail.session.status !== "aberto") {
-      return;
-    }
-    const esperado = cashDayDetail.saldo_esperado_fecho;
-    setCashCloseBalance((prev) => (prev.trim() === "" ? esperado : prev));
-  }, [
-    cashDayDetail?.session?.id,
-    cashDayDetail?.session?.status,
-    cashDayDetail?.saldo_esperado_fecho,
-  ]);
-
   const [vehicles, setVehicles] = useState<VehicleOut[] | null>(null);
   const [vehiclesNote, setVehiclesNote] = useState<string | null>(null);
   const [costCategories, setCostCategories] = useState<VehicleCostCategory[] | null>(null);
+  const [bankAccounts, setBankAccounts] = useState<BankAccount[] | null>(null);
+  const [openRegisters, setOpenRegisters] = useState<CashRegister[] | null>(null);
+  const [registerSummary, setRegisterSummary] = useState<CashRegisterSummary | null>(null);
+  const [cashOpsError, setCashOpsError] = useState<string | null>(null);
+  const [openingByBank, setOpeningByBank] = useState<Record<string, string>>({});
+  const [closingByRegister, setClosingByRegister] = useState<Record<string, string>>({});
+  const [submittingOpenBankId, setSubmittingOpenBankId] = useState<string | null>(null);
+  const [submittingCloseRegisterId, setSubmittingCloseRegisterId] = useState<string | null>(null);
+  const [entryCashRegisterId, setEntryCashRegisterId] = useState("");
 
   const loadVehiclesAndCategories = useCallback(async () => {
     if (!token) {
@@ -303,9 +166,34 @@ export function FinancePage() {
     setVehiclesNote(notes.length ? notes.join(" ") : null);
   }, [token]);
 
+  const loadCashRegistersData = useCallback(async () => {
+    if (!token) {
+      return;
+    }
+    try {
+      const [banks, opens, summary] = await Promise.all([
+        apiJson<BankAccount[]>("/finance/bank-accounts", { token }),
+        apiJson<CashRegister[]>("/finance/cash-registers?status=aberto", { token }),
+        apiJson<CashRegisterSummary>("/finance/cash-registers/summary", { token }),
+      ]);
+      setBankAccounts(banks);
+      setOpenRegisters(opens);
+      setRegisterSummary(summary);
+    } catch (e) {
+      setBankAccounts([]);
+      setOpenRegisters([]);
+      setRegisterSummary(null);
+      setCashOpsError(e instanceof ApiError ? e.message : "Falha ao carregar caixas por banco.");
+    }
+  }, [token]);
+
   useEffect(() => {
     void loadVehiclesAndCategories();
   }, [loadVehiclesAndCategories]);
+
+  useEffect(() => {
+    void loadCashRegistersData();
+  }, [loadCashRegistersData]);
 
   const vehicleLabelById = useMemo(() => {
     const m = new Map<string, string>();
@@ -357,6 +245,7 @@ export function FinancePage() {
   const [runAllocSubmitting, setRunAllocSubmitting] = useState(false);
   const [togglingShopAllocId, setTogglingShopAllocId] = useState<string | null>(null);
   const [entriesActionErr, setEntriesActionErr] = useState<string | null>(null);
+  const [editingEntry, setEditingEntry] = useState<FinancialEntry | null>(null);
 
   const loadAllocation = useCallback(async () => {
     if (!token) {
@@ -425,6 +314,15 @@ export function FinancePage() {
   }, [tipo]);
 
   useEffect(() => {
+    if ((tipo === "receita" || tipo === "despesa") && !entryCashRegisterId) {
+      const first = (openRegisters ?? [])[0];
+      if (first) {
+        setEntryCashRegisterId(first.id);
+      }
+    }
+  }, [tipo, entryCashRegisterId, openRegisters]);
+
+  useEffect(() => {
     if (scheduleMode === "pontual") {
       setInstallmentTotal("");
     }
@@ -452,6 +350,10 @@ export function FinancePage() {
       setFormError(
         "Despesa associada a um veículo exige categoria de custo (CMV), ex.: compra, preparação — para o total ir para o CMV do veículo.",
       );
+      return;
+    }
+    if ((tipo === "receita" || tipo === "despesa") && !entryCashRegisterId.trim()) {
+      setFormError("Selecione um caixa aberto para vincular o lançamento.");
       return;
     }
     if (scheduleMode === "parcelado") {
@@ -482,6 +384,7 @@ export function FinancePage() {
         description: description.trim() || null,
         schedule_mode: scheduleMode,
         exclude_from_shop_allocation: excludeFromShopAllocation,
+        cash_register_id: entryCashRegisterId.trim() || null,
       };
       if (scheduleMode === "parcelado") {
         body.installment_total = Number.parseInt(installmentTotal.trim(), 10);
@@ -516,10 +419,10 @@ export function FinancePage() {
       setScheduleMode("pontual");
       setInstallmentTotal("");
       setExcludeFromShopAllocation(false);
+      setEntryCashRegisterId("");
       await loadData();
       void loadAllocation();
-      await loadCashDay();
-      await loadCashSessions();
+      await loadCashRegistersData();
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
         setFormError("Sem permissão para criar lançamentos.");
@@ -530,6 +433,81 @@ export function FinancePage() {
       setSubmitting(false);
     }
   }
+
+  async function onOpenRegister(bankAccountId: string) {
+    if (!token) {
+      return;
+    }
+    setCashOpsError(null);
+    const val = openingByBank[bankAccountId] ?? "0";
+    const opening = parseDecimalInput(val);
+    if (!Number.isFinite(opening) || opening < 0) {
+      setCashOpsError("Saldo de abertura inválido.");
+      return;
+    }
+    setSubmittingOpenBankId(bankAccountId);
+    try {
+      await apiJson<CashRegister>("/finance/cash-registers/open", {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          bank_account_id: bankAccountId,
+          opening_balance: String(opening),
+          notes: null,
+        }),
+      });
+      await loadCashRegistersData();
+    } catch (e) {
+      setCashOpsError(e instanceof ApiError ? e.message : "Falha ao abrir caixa.");
+    } finally {
+      setSubmittingOpenBankId(null);
+    }
+  }
+
+  async function onCloseRegister(registerId: string) {
+    if (!token) {
+      return;
+    }
+    setCashOpsError(null);
+    const val = closingByRegister[registerId] ?? "";
+    const closing = parseDecimalInput(val);
+    if (!Number.isFinite(closing)) {
+      setCashOpsError("Informe o saldo final para fechar o caixa.");
+      return;
+    }
+    setSubmittingCloseRegisterId(registerId);
+    try {
+      await apiJson<CashRegister>(`/finance/cash-registers/${registerId}/close`, {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          closing_balance: String(closing),
+          notes: null,
+        }),
+      });
+      await loadCashRegistersData();
+    } catch (e) {
+      setCashOpsError(e instanceof ApiError ? e.message : "Falha ao fechar caixa.");
+    } finally {
+      setSubmittingCloseRegisterId(null);
+    }
+  }
+
+  const openRegisterByBank = useMemo(() => {
+    const map = new Map<string, CashRegister>();
+    for (const row of openRegisters ?? []) {
+      map.set(row.bank_account_id, row);
+    }
+    return map;
+  }, [openRegisters]);
+
+  const bankLabel = useCallback(
+    (bank: BankAccount) => {
+      const codePrefix = bank.bank_code ? `${bank.bank_code} - ` : "";
+      return `${codePrefix}${bank.bank_name} (${bank.nickname})`;
+    },
+    [],
+  );
 
   async function onRunAllocation() {
     if (!token) {
@@ -591,79 +569,7 @@ export function FinancePage() {
     }
   }
 
-  async function submitOpenCashDay(e: FormEvent) {
-    e.preventDefault();
-    if (!token) {
-      return;
-    }
-    setCashDayErr(null);
-    const ob = Number(cashOpenBalance.replace(",", "."));
-    if (!Number.isFinite(ob) || ob < 0) {
-      setCashDayErr("Saldo de abertura inválido (use 0 ou mais).");
-      return;
-    }
-    setCashSubmitting(true);
-    try {
-      await apiJson(`/finance/cash-day/open`, {
-        method: "POST",
-        token,
-        body: JSON.stringify({
-          business_date: cashDayDate,
-          opening_balance: String(ob),
-          notes_open: cashOpenNotes.trim() || null,
-        }),
-      });
-      setCashOpenNotes("");
-      await loadCashDay();
-      await loadCashSessions();
-    } catch (err) {
-      setCashDayErr(err instanceof ApiError ? err.message : "Não foi possível abrir o caixa.");
-    } finally {
-      setCashSubmitting(false);
-    }
-  }
-
-  async function submitCloseCashDay(e: FormEvent) {
-    e.preventDefault();
-    if (!token || !cashDayDetail?.session || cashDayDetail.session.status !== "aberto") {
-      return;
-    }
-    setCashDayErr(null);
-    const cb = parseDecimalInput(cashCloseBalance.trim());
-    if (!Number.isFinite(cb)) {
-      setCashDayErr("Indique o saldo de fecho (conferência física).");
-      return;
-    }
-    const esperado = parseDecimalInput(String(cashDayDetail.saldo_esperado_fecho));
-    if (
-      Number.isFinite(esperado) &&
-      Math.abs(cb - esperado) >= CASH_CLOSE_CONFIRM_DIFF_BRL &&
-      !window.confirm(
-        `O saldo de fecho (${formatBRL(String(cb))}) difere do esperado (${formatBRL(cashDayDetail.saldo_esperado_fecho)}) em R$ ${CASH_CLOSE_CONFIRM_DIFF_BRL} ou mais. Confirma o fecho?`,
-      )
-    ) {
-      return;
-    }
-    setCashSubmitting(true);
-    try {
-      await apiJson(`/finance/cash-day/${cashDayDetail.session.id}/close`, {
-        method: "PATCH",
-        token,
-        body: JSON.stringify({
-          closing_balance: String(cb),
-          notes_close: cashCloseNotes.trim() || null,
-        }),
-      });
-      setCashCloseBalance("");
-      setCashCloseNotes("");
-      await loadCashDay();
-      await loadCashSessions();
-    } catch (err) {
-      setCashDayErr(err instanceof ApiError ? err.message : "Não foi possível fechar o caixa.");
-    } finally {
-      setCashSubmitting(false);
-    }
-  }
+  const canEditEntries = !!me?.capabilities?.includes("financial.entries.edit");
 
   return (
     <div className="page">
@@ -691,247 +597,118 @@ export function FinancePage() {
         </label>
       </div>
 
-      <section
-        className="detail-section cash-day-print-root"
-        style={{ marginTop: "1rem" }}
-        aria-label="Caixa do dia"
-      >
-        <h2 className="section-title section-title-with-help" style={{ marginTop: 0 }}>
-          Caixa do dia
-          <HelpTip label="Como o caixa do dia funciona">
+      <section className="detail-section" style={{ marginTop: "1rem" }} aria-label="Caixas por banco">
+        <h2 className="section-title section-title-with-help">
+          Múltiplos caixas por banco
+          <HelpTip label="Como operar os caixas">
             <span>
-              Mostra o movimento por <strong>data de pagamento</strong>, apenas com lançamentos já quitados. Há uma
-              sessão por dia civil: abertura com saldo inicial e fecho com conferência física.
+              Cada conta bancária pode manter um caixa aberto simultaneamente. Ao fechar, informe o saldo físico
+              declarado para registrar a discrepância.
             </span>
           </HelpTip>
         </h2>
-        <div className="form-row no-print" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label>
-            Data do caixa
-            <input
-              type="date"
-              value={cashDayDate}
-              onChange={(e) => setCashDayDate(e.target.value)}
-            />
-          </label>
-          <button type="button" className="btn btn-pill" disabled={cashDayLoading} onClick={() => void loadCashDay()}>
-            {cashDayLoading ? "A atualizar…" : "Atualizar"}
-          </button>
-          <button
-            type="button"
-            className="btn btn-pill no-print"
-            disabled={!cashDayDetail || !!cashDayErr}
-            onClick={() => window.print()}
-          >
-            Imprimir / PDF
-          </button>
-        </div>
-        {cashDayErr ? <p className="error">{cashDayErr}</p> : null}
-        {cashDayDetail && !cashDayErr ? (
-          <>
-            <div className="kpi-grid" style={{ marginTop: "0.75rem" }}>
-              <div className="kpi-card">
-                <p className="kpi-label">Entradas (dia)</p>
-                <p className="kpi-value">{formatBRL(cashDayDetail.movement.total_entradas)}</p>
-              </div>
-              <div className="kpi-card">
-                <p className="kpi-label">Saídas (dia)</p>
-                <p className="kpi-value">{formatBRL(cashDayDetail.movement.total_saidas)}</p>
-              </div>
-              <div className="kpi-card">
-                <p className="kpi-label">Saldo movimento</p>
-                <p className="kpi-value">{formatBRL(cashDayDetail.movement.saldo_movimento)}</p>
-              </div>
-              <div className="kpi-card">
-                <p className="kpi-label">Lançamentos quitados</p>
-                <p className="kpi-value">{cashDayDetail.movement.num_lancamentos}</p>
-              </div>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Configure contas em <Link to="/settings/bank-accounts">Configurações → Contas bancárias</Link>.
+        </p>
+        {registerSummary ? (
+          <div className="kpi-grid" style={{ marginTop: "0.75rem" }}>
+            <div className="kpi-card">
+              <p className="kpi-label">Caixas abertos</p>
+              <p className="kpi-value">{registerSummary.open_registers}</p>
             </div>
-            <p className="muted" style={{ marginTop: "0.75rem" }}>
-              Saldo esperado (abertura + movimento):{" "}
-              <strong>{formatBRL(cashDayDetail.saldo_esperado_fecho)}</strong>
-              {cashDayDetail.session?.status === "fechado" &&
-              cashDayDetail.diferenca_conferencia != null ? (
-                <>
-                  {" "}
-                  · Diferença conferência:{" "}
-                  <strong>{formatBRL(cashDayDetail.diferenca_conferencia)}</strong>
-                </>
-              ) : null}
-            </p>
-            {cashDayDetail.session?.status === "fechado" &&
-            cashDayDetail.diferenca_conferencia != null &&
-            Math.abs(parseDecimalInput(cashDayDetail.diferenca_conferencia)) >= 0.01 ? (
-              <div className="cash-diff-banner" role="status">
-                Atenção: diferença entre o saldo de fecho registado e o movimento do dia:{" "}
-                <strong>{formatBRL(cashDayDetail.diferenca_conferencia)}</strong>. Verifique lançamentos ou
-                notas de fecho.
-              </div>
-            ) : null}
-            <details
-              ref={cashDayDetailsElRef}
-              className="cash-day-entries-details"
-              style={{ marginTop: "0.75rem" }}
-              onToggle={(e) => {
-                const el = e.currentTarget;
-                if (el.open && token) {
-                  void loadCashDayEntries();
-                }
-              }}
-            >
-              <summary style={{ cursor: "pointer", fontWeight: 600 }}>
-                Lançamentos que entram no caixa desta data
-              </summary>
-              {cashDayEntriesLoading ? (
-                <p className="muted" style={{ marginTop: "0.5rem" }}>
-                  A carregar…
-                </p>
-              ) : cashDayEntries && cashDayEntries.length > 0 ? (
-                <>
-                  {cashDayEntriesListTotals ? (
-                    <p className="muted" style={{ marginTop: "0.5rem", fontSize: "0.88rem" }}>
-                      Soma na lista — receitas:{" "}
-                      <strong>{formatBRL(cashDayEntriesListTotals.receitas)}</strong>
-                      {" · "}despesas: <strong>{formatBRL(cashDayEntriesListTotals.despesas)}</strong>
-                      {" · "}saldo: <strong>{formatBRL(cashDayEntriesListTotals.saldo)}</strong>
-                    </p>
-                  ) : null}
-                  <div className="data-table-wrap" style={{ marginTop: "0.5rem" }}>
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Tipo</th>
-                        <th>Estado</th>
-                        <th>Competência</th>
-                        <th>Pagamento</th>
-                        <th className="num">Montante</th>
-                        <th>Categoria</th>
-                        <th>Descrição</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {cashDayEntries.map((row) => (
-                        <tr key={row.id}>
-                          <td>{row.tipo}</td>
-                          <td>{row.status}</td>
-                          <td>{formatDateBR(row.data_competencia)}</td>
-                          <td>{formatDateBR(row.data_pagamento)}</td>
-                          <td className="num">{formatBRL(row.amount)}</td>
-                          <td>{row.category ?? row.cost_category_name ?? "—"}</td>
-                          <td>{row.description ?? "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  </div>
-                </>
-              ) : cashDayEntries ? (
-                <p className="muted" style={{ marginTop: "0.5rem" }}>
-                  Nenhum lançamento quitado com pagamento nesta data.
-                </p>
-              ) : null}
-            </details>
-            {!cashDayDetail.session ? (
-              <form className="finance-form" style={{ marginTop: "0.75rem" }} onSubmit={submitOpenCashDay}>
-                <p className="muted">Nenhuma sessão aberta para esta data.</p>
-                <div className="form-row">
-                  <label>
-                    Saldo de abertura (R$)
-                    <input
-                      value={cashOpenBalance}
-                      onChange={(e) => setCashOpenBalance(e.target.value)}
-                      inputMode="decimal"
-                    />
-                  </label>
-                  <label style={{ flex: 1, minWidth: "12rem" }}>
-                    Notas (opc.)
-                    <input value={cashOpenNotes} onChange={(e) => setCashOpenNotes(e.target.value)} />
-                  </label>
-                  <button type="submit" className="btn primary btn-pill" disabled={cashSubmitting || !!error}>
-                    {cashSubmitting ? "A abrir…" : "Abrir caixa do dia"}
-                  </button>
-                </div>
-              </form>
-            ) : cashDayDetail.session.status === "aberto" ? (
-              <form className="finance-form" style={{ marginTop: "0.75rem" }} onSubmit={submitCloseCashDay}>
-                <p className="muted">
-                  Sessão aberta às {new Date(cashDayDetail.session.opened_at).toLocaleString()} · Abertura:{" "}
-                  {formatBRL(cashDayDetail.session.opening_balance)}
-                </p>
-                <div className="form-row">
-                  <label>
-                    Saldo de fecho / conferência (R$)
-                    <input
-                      value={cashCloseBalance}
-                      onChange={(e) => setCashCloseBalance(e.target.value)}
-                      placeholder={`sugestão: ${formatBRL(cashDayDetail.saldo_esperado_fecho)}`}
-                      inputMode="decimal"
-                      required
-                    />
-                  </label>
-                  <label style={{ flex: 1, minWidth: "12rem" }}>
-                    Notas fecho (opc.)
-                    <input value={cashCloseNotes} onChange={(e) => setCashCloseNotes(e.target.value)} />
-                  </label>
-                  <button type="submit" className="btn primary btn-pill" disabled={cashSubmitting || !!error}>
-                    {cashSubmitting ? "A fechar…" : "Fechar caixa do dia"}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <p className="muted" style={{ marginTop: "0.75rem" }}>
-                Caixa fechado
-                {cashDayDetail.session.closed_at
-                  ? ` em ${new Date(cashDayDetail.session.closed_at).toLocaleString()}`
-                  : ""}
-                . Saldo registado no fecho:{" "}
-                {cashDayDetail.session.closing_balance != null
-                  ? formatBRL(cashDayDetail.session.closing_balance)
-                  : "—"}
-              </p>
-            )}
-          </>
+            <div className="kpi-card">
+              <p className="kpi-label">Total abertura</p>
+              <p className="kpi-value">{formatBRL(registerSummary.total_opening_balance)}</p>
+            </div>
+            <div className="kpi-card">
+              <p className="kpi-label">Saldo calculado total</p>
+              <p className="kpi-value">{formatBRL(registerSummary.total_calculated_balance)}</p>
+            </div>
+          </div>
         ) : null}
-        {cashSessionsList && cashSessionsList.length > 0 ? (
-          <>
-            <h3 className="section-title" style={{ marginTop: "1.25rem", fontSize: "1.05rem" }}>
-              Últimas sessões de caixa
-            </h3>
-            <p className="muted" style={{ marginTop: 0, fontSize: "0.85rem" }}>
-              Clique numa linha para abrir essa data no painel acima.
-            </p>
-            <div className="data-table-wrap" style={{ marginTop: "0.5rem" }}>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Data</th>
-                    <th>Estado</th>
-                    <th className="num">Abertura</th>
-                    <th className="num">Fecho</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cashSessionsList.map((s) => (
-                    <tr
-                      key={s.id}
-                      style={{ cursor: "pointer" }}
-                      title="Ver este dia"
-                      onClick={() => {
-                        setCashDayDate(s.business_date);
-                      }}
-                    >
-                      <td>{s.business_date}</td>
-                      <td>{s.status === "fechado" ? "Fechado" : "Aberto"}</td>
-                      <td className="num">{formatBRL(s.opening_balance)}</td>
-                      <td className="num">
-                        {s.closing_balance != null ? formatBRL(s.closing_balance) : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
+        {cashOpsError ? <p className="error">{cashOpsError}</p> : null}
+        {bankAccounts && bankAccounts.length > 0 ? (
+          <div className="cash-register-grid" style={{ marginTop: "0.9rem" }}>
+            {bankAccounts.map((bank) => {
+              const open = openRegisterByBank.get(bank.id);
+              return (
+                <article key={bank.id} className="cash-register-card">
+                  <header className="cash-register-card__head">
+                    <h3 className="cash-register-card__title">{bankLabel(bank)}</h3>
+                    <span className={`status-badge ${open ? "status-badge--pending" : "status-badge--paid"}`}>
+                      {open ? "Aberto" : "Fechado"}
+                    </span>
+                  </header>
+
+                  {open ? (
+                    <>
+                      <p className="cash-register-card__meta">
+                        Aberto em <strong>{new Date(open.opened_at).toLocaleString("pt-BR")}</strong>
+                      </p>
+                      <div className="cash-register-card__stats">
+                        <p>
+                          <span>Saldo inicial</span>
+                          <strong>{formatBRL(open.opening_balance)}</strong>
+                        </p>
+                      </div>
+                      <label className="cash-register-card__field">
+                        Saldo final declarado
+                        <input
+                          value={closingByRegister[open.id] ?? ""}
+                          onChange={(e) =>
+                            setClosingByRegister((prev) => ({ ...prev, [open.id]: e.target.value }))
+                          }
+                          inputMode="decimal"
+                          placeholder="0,00"
+                        />
+                      </label>
+                      <div className="cash-register-card__actions">
+                        <button
+                          type="button"
+                          className="btn primary btn-pill"
+                          disabled={submittingCloseRegisterId === open.id}
+                          onClick={() => void onCloseRegister(open.id)}
+                        >
+                          {submittingCloseRegisterId === open.id ? "A fechar…" : "Fechar caixa"}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="cash-register-card__meta">Sem caixa aberto para esta conta.</p>
+                      <label className="cash-register-card__field">
+                        Saldo inicial
+                        <input
+                          value={openingByBank[bank.id] ?? "0"}
+                          onChange={(e) =>
+                            setOpeningByBank((prev) => ({ ...prev, [bank.id]: e.target.value }))
+                          }
+                          inputMode="decimal"
+                          placeholder="0,00"
+                        />
+                      </label>
+                      <div className="cash-register-card__actions">
+                        <button
+                          type="button"
+                          className="btn primary btn-pill"
+                          disabled={submittingOpenBankId === bank.id}
+                          onClick={() => void onOpenRegister(bank.id)}
+                        >
+                          {submittingOpenBankId === bank.id ? "A abrir…" : "Abrir caixa"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        ) : null}
+        {bankAccounts && bankAccounts.length === 0 ? (
+          <p className="muted">
+            Nenhuma conta bancária ativa cadastrada. Cadastre em{" "}
+            <Link to="/settings/bank-accounts">Contas bancárias</Link>.
+          </p>
         ) : null}
       </section>
 
@@ -984,6 +761,7 @@ export function FinancePage() {
                 <th>Categoria</th>
                 <th>Descrição</th>
                 <th>Rateio loja</th>
+                <th>Ações</th>
               </tr>
             </thead>
             <tbody>
@@ -1034,11 +812,35 @@ export function FinancePage() {
                       "—"
                     )}
                   </td>
+                  <td>
+                    {canEditEntries ? (
+                      <button
+                        type="button"
+                        className="btn btn-pill"
+                        onClick={() => setEditingEntry(row)}
+                      >
+                        Editar
+                      </button>
+                    ) : (
+                      "—"
+                    )}
+                    <FinancialEntryEditHistory token={token ?? ""} entryId={row.id} />
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      ) : null}
+      {token && editingEntry ? (
+        <FinancialEntryEditFullscreen
+          token={token}
+          entry={editingEntry}
+          vehicles={vehicles ?? []}
+          costCategories={costCategories ?? []}
+          onClose={() => setEditingEntry(null)}
+          onSaved={loadData}
+        />
       ) : null}
 
       <section style={{ marginTop: "1.75rem" }}>
@@ -1208,6 +1010,25 @@ export function FinancePage() {
             <label>
               Categoria livre (opc.)
               <input value={category} onChange={(e) => setCategory(e.target.value)} maxLength={120} />
+            </label>
+            <label>
+              Caixa (obrig. para receita/despesa)
+              <select
+                value={entryCashRegisterId}
+                onChange={(e) => setEntryCashRegisterId(e.target.value)}
+                required={tipo === "receita" || tipo === "despesa"}
+              >
+                <option value="">— Selecione caixa aberto —</option>
+                {(openRegisters ?? []).map((r) => {
+                  const bank = (bankAccounts ?? []).find((b) => b.id === r.bank_account_id);
+                  const label = bank ? `${bank.nickname} (${bank.bank_name})` : r.bank_account_id;
+                  return (
+                    <option key={r.id} value={r.id}>
+                      {label}
+                    </option>
+                  );
+                })}
+              </select>
             </label>
           </div>
           <div className="form-row" style={{ marginTop: "0.75rem", flexWrap: "wrap" }}>

@@ -6,12 +6,15 @@ export function SettingsIndexPage() {
   const canTeam = me?.capabilities?.includes("users.read") === true || me?.capabilities?.includes("users.manage") === true;
   const canInvite = me?.capabilities?.includes("users.manage") === true;
   const canSales = me?.capabilities?.includes("settings.read") === true || me?.capabilities?.includes("settings.write") === true;
+  const canBankAccounts = me?.capabilities?.includes("finance.read") === true;
+  const canIntegrations =
+    me?.capabilities?.includes("integrations.manage") === true && me?.tenant_crm_integration_enabled === true;
 
   if (me === undefined) {
     return <p className="muted">A carregar…</p>;
   }
 
-  if (!canTeam && !canInvite && !canSales) {
+  if (!canTeam && !canInvite && !canSales && !canBankAccounts && !canIntegrations) {
     return (
       <>
         <p className="muted">Não tem permissões para aceder às configurações da loja.</p>
@@ -47,6 +50,22 @@ export function SettingsIndexPage() {
             <Link to="/settings/sales" className="settings-hub-card">
               <strong>Metas e comissões</strong>
               <span className="muted">Metas mensais de receita e lucro; percentagens de comissão</span>
+            </Link>
+          </li>
+        ) : null}
+        {canBankAccounts ? (
+          <li>
+            <Link to="/settings/bank-accounts" className="settings-hub-card">
+              <strong>Contas bancárias</strong>
+              <span className="muted">Cadastro de contas e caixas por banco</span>
+            </Link>
+          </li>
+        ) : null}
+        {canIntegrations ? (
+          <li>
+            <Link to="/settings/integrations" className="settings-hub-card">
+              <strong>Integrações (Revendamais)</strong>
+              <span className="muted">URL do XML, sincronização e histórico</span>
             </Link>
           </li>
         ) : null}

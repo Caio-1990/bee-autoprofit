@@ -88,3 +88,44 @@ class VehicleProfitabilityListOut(BaseModel):
         default_factory=fipe_policy_note,
         description="Aviso PRD: FIPE não é única base de decisão.",
     )
+
+
+class VehicleInventoryItemOut(BaseModel):
+    """Uma unidade em stock (não vendida) na agregação de valor."""
+
+    vehicle_id: UUID
+    plate: str | None = None
+    brand: str
+    model: str
+    planned_sale_price: Decimal | None = Field(
+        default=None, description="Preço planejado na ficha (nulo se só custo servir de estimativa)."
+    )
+    fipe_price: Decimal | None = Field(
+        default=None,
+        description="Referência FIPE persistida na ficha (`reference_fipe_price`).",
+    )
+    total_cost: Decimal = Field(description="CMV + rateio acumulado.")
+    using_cost_as_fallback: bool = Field(
+        description="Verdadeiro quando `planned_sale_price` é nulo e usou-se `total_cost` no total.",
+    )
+
+
+class InventoryValueSummaryOut(BaseModel):
+    """Total planejado (com fallback custo) vs soma das referências FIPE preenchidas."""
+
+    total_planned_value: Decimal
+    total_fipe_value: Decimal
+    difference: Decimal
+    difference_percentage: float | None = Field(
+        default=None,
+        description="(total_planned − total_fipe) / total_fipe × 100; vazio se total_fipe = 0.",
+    )
+    vehicle_count: int
+    vehicles_without_planned_price: int = Field(
+        description="Quantidade de unidades sem `planned_sale_price` (estimativa por custo).",
+    )
+    breakdown: list[VehicleInventoryItemOut]
+    fipe_policy_note: str = Field(
+        default_factory=fipe_policy_note,
+        description="Aviso PRD: FIPE não é única base de decisão.",
+    )

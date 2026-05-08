@@ -11,8 +11,14 @@ class VehicleCreate(BaseModel):
     model_year: int | None = Field(default=None, ge=1900, le=2100)
     plate: str | None = Field(default=None, max_length=32)
     purchase_amount: Decimal | None = None
+    planned_sale_price: Decimal | None = Field(default=None, ge=0)
     assigned_user_id: UUID | None = None
-    notes: str | None = Field(default=None, max_length=2000)
+    notes: str | None = Field(default=None, max_length=16000)
+    mileage_km: int | None = Field(default=None, ge=0, le=2_000_000)
+    color: str | None = Field(default=None, max_length=64)
+    fuel_type: str | None = Field(default=None, max_length=48)
+    transmission: str | None = Field(default=None, max_length=48)
+    external_reference: str | None = Field(default=None, max_length=64)
     fipe_codigo: str | None = Field(default=None, max_length=16)
     reference_fipe_price: Decimal | None = Field(default=None, ge=0)
     fipe_reference_month: str | None = Field(default=None, max_length=80)
@@ -25,8 +31,14 @@ class VehicleUpdate(BaseModel):
     model_year: int | None = Field(default=None, ge=1900, le=2100)
     plate: str | None = Field(default=None, max_length=32)
     purchase_amount: Decimal | None = None
+    planned_sale_price: Decimal | None = Field(default=None, ge=0)
     assigned_user_id: UUID | None = None
-    notes: str | None = Field(default=None, max_length=2000)
+    notes: str | None = Field(default=None, max_length=16000)
+    mileage_km: int | None = Field(default=None, ge=0, le=2_000_000)
+    color: str | None = Field(default=None, max_length=64)
+    fuel_type: str | None = Field(default=None, max_length=48)
+    transmission: str | None = Field(default=None, max_length=48)
+    external_reference: str | None = Field(default=None, max_length=64)
     fipe_codigo: str | None = Field(default=None, max_length=16)
     reference_fipe_price: Decimal | None = Field(default=None, ge=0)
     fipe_reference_month: str | None = Field(default=None, max_length=80)
@@ -41,6 +53,7 @@ class VehicleOut(BaseModel):
     model_year: int | None
     plate: str | None
     purchase_amount: Decimal | None
+    planned_sale_price: Decimal | None = None
     min_sale_margin_percent: Decimal = Field(default=Decimal("5.00"))
     fipe_codigo: str | None = None
     reference_fipe_price: Decimal | None = None
@@ -52,6 +65,13 @@ class VehicleOut(BaseModel):
     stock_start_at: datetime | None
     assigned_user_id: UUID | None
     notes: str | None
+    external_reference: str | None = None
+    imported_from: str | None = None
+    last_import_sync: datetime | None = None
+    mileage_km: int | None = None
+    color: str | None = None
+    fuel_type: str | None = None
+    transmission: str | None = None
     created_at: datetime
     updated_at: datetime
 

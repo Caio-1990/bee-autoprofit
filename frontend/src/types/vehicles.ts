@@ -6,6 +6,7 @@ export type VehicleOut = {
   model_year: number | null;
   plate: string | null;
   purchase_amount: string | null;
+  planned_sale_price?: string | null;
   min_sale_margin_percent: string;
   fipe_codigo: string | null;
   reference_fipe_price: string | null;
@@ -17,6 +18,13 @@ export type VehicleOut = {
   stock_start_at: string | null;
   assigned_user_id: string | null;
   notes: string | null;
+  external_reference?: string | null;
+  imported_from?: string | null;
+  last_import_sync?: string | null;
+  mileage_km?: number | null;
+  color?: string | null;
+  fuel_type?: string | null;
+  transmission?: string | null;
   created_at: string;
   updated_at: string;
 };

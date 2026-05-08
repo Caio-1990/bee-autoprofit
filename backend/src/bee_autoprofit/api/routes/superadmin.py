@@ -51,6 +51,7 @@ async def create_registration_invite(
             tenant_name=body.tenant_name,
             tenant_cnpj=body.tenant_cnpj,
             email=str(body.email),
+            enable_crm_integration=body.enable_crm_integration,
             expires_in_days=body.expires_in_days,
             note=body.note,
         )
@@ -65,4 +66,5 @@ async def create_registration_invite(
         tenant_name=body.tenant_name.strip(),
         tenant_cnpj=body.tenant_cnpj,
         email=str(body.email).strip().lower(),
+        enable_crm_integration=body.enable_crm_integration,
     )

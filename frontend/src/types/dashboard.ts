@@ -67,3 +67,25 @@ export type VehicleProfitabilityList = {
   /** Nota sobre política de referência de preço; ausente em respostas antigas. */
   fipe_policy_note?: string;
 };
+
+export type VehicleInventoryItem = {
+  vehicle_id: string;
+  plate: string | null;
+  brand: string;
+  model: string;
+  planned_sale_price: string | null;
+  fipe_price: string | null;
+  total_cost: string;
+  using_cost_as_fallback: boolean;
+};
+
+export type InventoryValueSummary = {
+  total_planned_value: string;
+  total_fipe_value: string;
+  difference: string;
+  difference_percentage: number | null;
+  vehicle_count: number;
+  vehicles_without_planned_price: number;
+  breakdown: VehicleInventoryItem[];
+  fipe_policy_note?: string;
+};

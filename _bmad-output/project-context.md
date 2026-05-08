@@ -24,10 +24,11 @@ _Este ficheiro fixa regras e padrões críticos para implementação no reposit�
 
 | Camada | Tecnologia / notas |
 |--------|-------------------|
-| Backend | Python **3.11+**, **FastAPI** (pyproject: `fastapi>=0.115`, `uvicorn[standard]>=0.32`) |
+| Backend | Python **3.11+**, **FastAPI** (pyproject: `fastapi>=0.115`, `uvicorn[standard]>=0.32`), WebSocket para notificações em tempo real |
 | ORM / DB | **SQLAlchemy 2** async (`asyncpg`), **Alembic** migrações; **PostgreSQL** 15+; **psycopg** para Alembic síncrono |
 | Auth | JWT (**PyJWT**), passwords **argon2** (`passlib[argon2]`) |
-| HTTP cliente | **httpx** (FIPE / APIs externas) |
+| HTTP cliente / XML | **httpx** (FIPE / APIs externas), **defusedxml** para XML RevendaMais |
+| Jobs / tempo real | **ARQ + Redis** para importação RevendaMais; Redis Pub/Sub canal `import_events` para broadcast WebSocket |
 | Lint / testes backend | **Ruff** (`E`, `F`, `I`, `UP`), **pytest** + pytest-asyncio |
 | Frontend | **React 19**, **React Router 7**, **Vite 8**, **TypeScript** ~6 strict (`verbatimModuleSyntax`, `strict`, `noUnusedLocals`) |
 
@@ -72,6 +73,8 @@ _Este ficheiro fixa regras e padrões críticos para implementação no reposit�
 - **Onboarding de loja:** tenant tem **CNPJ** único (14 dígitos validados no domínio). Convites de registo são emitidos por utilizador com **`is_superadmin`** (capability `superadmin.manage`); token do convite só como hash na BD. Registo público pode exigir convite (`REGISTRATION_REQUIRES_INVITE`); alinhar PRD `_bmad-output/planning-artifacts/bee-autoprofit-prd.md` v1.9+ ao mudar este fluxo.
 - **Modos financeiros:** UI de relatórios/dashboards deve manter **caixa vs competência** explícitos (PRD); não misturar modos sem indicação clara ao utilizador.
 - **FIPE:** cache e fallback manual; nunca FIPE como única fonte de decisão crítica; override manual permitido.
+- **RevendaMais tempo real:** importações manuais usam ARQ; o worker publica eventos `running/completed/failed` no Redis Pub/Sub (`import_events`) e a API repassa por WebSocket filtrando por `tenant_id`. Não reintroduzir polling HTTP de status no frontend.
+- **RevendaMais XML:** parser deve permanecer em `defusedxml`, com limite de tamanho, limite de veículos por importação, validação de raiz e sanitização de campos. Não usar `xml.etree.ElementTree` direto para dados externos.
 - **PWA:** service worker/registo apenas em produção se for o padrão já adoptado no projeto — não duplicar lógica inconsistente.
 
 ---

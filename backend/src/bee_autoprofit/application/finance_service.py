@@ -18,12 +18,15 @@ from bee_autoprofit.domain.finance import (
     FinancialEntryStatus,
     FinancialEntryType,
     FinancialSeriesKind,
+    cash_status_settled,
     validate_financial_entry_rules,
 )
 from bee_autoprofit.domain.vehicle_costs import validate_vehicle_cost_category_binding
 from bee_autoprofit.infrastructure.models.financial_entry import FinancialEntry
+from bee_autoprofit.infrastructure.models.financial_entry_edit import FinancialEntryEdit
 from bee_autoprofit.infrastructure.models.sale import Sale
 from bee_autoprofit.infrastructure.models.user import User
+from bee_autoprofit.infrastructure.models.cash_register import CashRegister
 
 
 def _series_uses_installment_rows(*, series_kind: str, has_installment_meta: bool) -> bool:
@@ -146,6 +149,7 @@ async def create_entry(
     installment_index: int | None = None,
     installment_total: int | None = None,
     exclude_from_shop_allocation: bool = False,
+    cash_register_id: UUID | None = None,
 ) -> FinancialEntry:
     if series_kind not in {m.value for m in FinancialSeriesKind}:
         raise ValueError("Tipo de série inválido.")
@@ -208,6 +212,12 @@ async def create_entry(
     await _validate_counterpart_link(
         session, user=user, counterpart_entry_id=counterpart_entry_id, sale_id=sale_id
     )
+    if cash_register_id is not None:
+        reg = await session.get(CashRegister, cash_register_id)
+        if reg is None or reg.tenant_id != user.tenant_id:
+            raise ValueError("Caixa não encontrado.")
+        if reg.status != "aberto":
+            raise ValueError("Lançamentos só podem ser vinculados a caixa aberto.")
 
     now = _utcnow()
     row = FinancialEntry(
@@ -221,6 +231,7 @@ async def create_entry(
         vehicle_cost_category_id=vehicle_cost_category_id,
         sale_id=sale_id,
         counterpart_entry_id=counterpart_entry_id,
+        cash_register_id=cash_register_id,
         series_kind=series_kind,
         parent_entry_id=parent_entry_id,
         installment_index=installment_index,
@@ -255,6 +266,7 @@ async def create_installment_plan(
     description: str | None,
     series_kind: str,
     exclude_from_shop_allocation: bool = False,
+    cash_register_id: UUID | None = None,
     sale_id: UUID | None = None,
     installment_amounts: Sequence[Decimal] | None = None,
 ) -> list[FinancialEntry]:
@@ -301,6 +313,7 @@ async def create_installment_plan(
             description=full_desc,
             sale_id=sale_id,
             counterpart_entry_id=None,
+            cash_register_id=cash_register_id,
             series_kind=series_kind,
             parent_entry_id=parent_id,
             installment_index=i + 1,
@@ -335,6 +348,23 @@ async def update_entry(
         entry.category = c.strip() if c else None
     if "description" in patch:
         entry.description = patch["description"]
+    if "cash_register_id" in patch:
+        crid = patch["cash_register_id"]
+        if crid is None:
+            entry.cash_register_id = None
+        else:
+            reg = await session.get(CashRegister, crid)
+            if reg is None or reg.tenant_id != user.tenant_id:
+                raise ValueError("Caixa não encontrado.")
+            if reg.status != "aberto":
+                raise ValueError("Só é possível vincular a caixa aberto.")
+            entry.cash_register_id = crid
+    if "series_kind" in patch and patch["series_kind"] is not None:
+        entry.series_kind = str(patch["series_kind"])
+    if "installment_index" in patch:
+        entry.installment_index = patch["installment_index"]
+    if "installment_total" in patch:
+        entry.installment_total = patch["installment_total"]
 
     if "vehicle_id" in patch:
         vid = patch["vehicle_id"]
@@ -390,6 +420,407 @@ async def update_entry(
     await session.flush()
     await session.refresh(entry, attribute_names=["cost_category"])
     return entry
+
+
+def _normalize_change_value(value: object) -> object:
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    return value
+
+
+async def edit_entry_with_audit(
+    session: AsyncSession,
+    *,
+    user: User,
+    entry: FinancialEntry,
+    patch: dict,
+    reason: str,
+) -> FinancialEntry:
+    reason_clean = reason.strip()
+    if not reason_clean:
+        raise ValueError("Motivo da edição é obrigatório.")
+
+    watched_fields = (
+        "description",
+        "amount",
+        "vehicle_cost_category_id",
+        "data_competencia",
+    )
+    before = {field: getattr(entry, field) for field in watched_fields}
+    updated = await update_entry(session, user=user, entry=entry, patch=patch)
+    changes: dict[str, dict[str, object | None]] = {}
+    for field in watched_fields:
+        old = before[field]
+        new = getattr(updated, field)
+        if old != new:
+            changes[field] = {
+                "old": _normalize_change_value(old),
+                "new": _normalize_change_value(new),
+            }
+    if not changes:
+        raise ValueError("Nenhuma alteração detectada para auditoria.")
+
+    session.add(
+        FinancialEntryEdit(
+            financial_entry_id=updated.id,
+            edited_by_user_id=user.id,
+            edited_at=_utcnow(),
+            changes_json=changes,
+            reason=reason_clean,
+            tenant_id=user.tenant_id,
+        )
+    )
+    await session.flush()
+    return updated
+
+
+async def list_edit_history(
+    session: AsyncSession,
+    *,
+    user: User,
+    entry_id: UUID,
+) -> list[tuple[FinancialEntryEdit, User | None]]:
+    stmt = (
+        select(FinancialEntryEdit, User)
+        .outerjoin(User, User.id == FinancialEntryEdit.edited_by_user_id)
+        .where(
+            FinancialEntryEdit.tenant_id == user.tenant_id,
+            FinancialEntryEdit.financial_entry_id == entry_id,
+        )
+        .order_by(FinancialEntryEdit.edited_at.desc())
+    )
+    result = await session.execute(stmt)
+    return list(result.all())
+
+
+async def get_entry_series(
+    session: AsyncSession,
+    *,
+    user: User,
+    entry: FinancialEntry,
+) -> list[FinancialEntry]:
+    root_id = entry.parent_entry_id or entry.id
+    stmt = (
+        select(FinancialEntry)
+        .where(
+            FinancialEntry.tenant_id == user.tenant_id,
+            (FinancialEntry.id == root_id) | (FinancialEntry.parent_entry_id == root_id),
+        )
+        .order_by(FinancialEntry.installment_index.asc().nullsfirst(), FinancialEntry.data_competencia.asc())
+    )
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
+
+
+def get_series_root_id(entry: FinancialEntry) -> UUID:
+    return entry.parent_entry_id or entry.id
+
+
+async def get_series_root_for_entry(
+    session: AsyncSession,
+    *,
+    user: User,
+    entry: FinancialEntry,
+) -> FinancialEntry:
+    root_id = get_series_root_id(entry)
+    root = await get_entry_for_user(session, user=user, entry_id=root_id)
+    if root is None:
+        raise ValueError("Lançamento pai da série não encontrado.")
+    return root
+
+
+def _build_entry_patch_for_series(
+    *,
+    description: str | None,
+    amount: Decimal | None,
+    vehicle_id: UUID | None,
+    category_id: UUID | None,
+    data_competencia: date | None,
+    series_kind: str | None,
+    installment_index: int,
+    installment_total: int,
+) -> dict:
+    patch: dict[str, object | None] = {}
+    if description is not None:
+        suffix = f" ({installment_index}/{installment_total})"
+        patch["description"] = (description.strip() + suffix).strip() if description.strip() else suffix.strip()
+    if amount is not None:
+        patch["amount"] = amount
+    if vehicle_id is not None:
+        patch["vehicle_id"] = vehicle_id
+    if category_id is not None:
+        patch["vehicle_cost_category_id"] = category_id
+    if data_competencia is not None:
+        patch["data_competencia"] = data_competencia
+    if series_kind is not None:
+        patch["series_kind"] = series_kind
+    patch["installment_index"] = installment_index
+    patch["installment_total"] = installment_total
+    return patch
+
+
+def _current_total_amount(rows: list[FinancialEntry]) -> Decimal:
+    total = Decimal("0")
+    for row in rows:
+        total += row.amount
+    return total
+
+
+def _audit_changes_for_fields(
+    *,
+    before: FinancialEntry,
+    after: FinancialEntry,
+    fields: tuple[str, ...],
+) -> dict[str, dict[str, object | None]]:
+    out: dict[str, dict[str, object | None]] = {}
+    for field in fields:
+        old = getattr(before, field)
+        new = getattr(after, field)
+        if old != new:
+            out[field] = {"old": _normalize_change_value(old), "new": _normalize_change_value(new)}
+    return out
+
+
+async def preview_series_edit(
+    session: AsyncSession,
+    *,
+    user: User,
+    entry: FinancialEntry,
+    description: str | None,
+    amount: Decimal | None,
+    transaction_date: date | None,
+    installment_total: int | None,
+    series_kind: str | None,
+) -> dict:
+    root = await get_series_root_for_entry(session, user=user, entry=entry)
+    series = await get_entry_series(session, user=user, entry=root)
+    current_total = _current_total_amount(series)
+    target_total = installment_total if installment_total is not None else (root.installment_total or len(series))
+    if target_total < 1:
+        target_total = len(series)
+
+    locked = [row for row in series if cash_status_settled(row.status)]
+    if target_total < len(series):
+        to_delete = series[target_total:]
+        locked_to_delete = [row for row in to_delete if cash_status_settled(row.status)]
+        if locked_to_delete:
+            raise ValueError("Não é permitido reduzir parcelas removendo itens já quitados.")
+    else:
+        to_delete = []
+    to_create_n = max(0, target_total - len(series))
+    projected_total = (amount if amount is not None else root.amount) * Decimal(str(target_total))
+
+    updated_ids: list[UUID] = []
+    for idx in range(target_total):
+        if idx < len(series):
+            row = series[idx]
+            if cash_status_settled(row.status) and (amount is not None or transaction_date is not None):
+                continue
+            updated_ids.append(row.id)
+
+    return {
+        "root_entry_id": root.id,
+        "updated_count": len(updated_ids),
+        "created_count": to_create_n,
+        "deleted_count": len(to_delete),
+        "locked_paid_count": len(locked),
+        "current_total_amount": current_total,
+        "projected_total_amount": projected_total,
+        "updated_entry_ids": updated_ids,
+        "created_installments": [len(series) + i + 1 for i in range(to_create_n)],
+        "deleted_entry_ids": [row.id for row in to_delete],
+    }
+
+
+async def apply_series_edit(
+    session: AsyncSession,
+    *,
+    user: User,
+    entry: FinancialEntry,
+    description: str | None,
+    amount: Decimal | None,
+    vehicle_id: UUID | None,
+    category_id: UUID | None,
+    transaction_date: date | None,
+    installment_total: int | None,
+    series_kind: str | None,
+    reason: str,
+) -> FinancialEntry:
+    reason_clean = reason.strip()
+    if not reason_clean:
+        raise ValueError("Motivo da edição é obrigatório.")
+    root = await get_series_root_for_entry(session, user=user, entry=entry)
+    series = await get_entry_series(session, user=user, entry=root)
+    target_total = installment_total if installment_total is not None else (root.installment_total or len(series))
+    if target_total < 1:
+        raise ValueError("Número de parcelas inválido.")
+    if target_total < len(series):
+        for row in series[target_total:]:
+            if cash_status_settled(row.status):
+                raise ValueError("Não é permitido reduzir série removendo parcelas quitadas.")
+
+    kind = series_kind if series_kind is not None else root.series_kind
+    new_amount = amount if amount is not None else root.amount
+    base_date = transaction_date if transaction_date is not None else root.data_competencia
+    base_desc = description if description is not None else (root.description or "")
+    editable_existing = series[: min(len(series), target_total)]
+
+    for idx, row in enumerate(editable_existing, start=1):
+        locked = cash_status_settled(row.status)
+        patch = _build_entry_patch_for_series(
+            description=base_desc,
+            amount=None if locked else new_amount,
+            vehicle_id=vehicle_id,
+            category_id=category_id,
+            data_competencia=None if locked else add_calendar_months(base_date, idx - 1),
+            series_kind=kind,
+            installment_index=idx,
+            installment_total=target_total,
+        )
+        before = FinancialEntry(
+            id=row.id,
+            tenant_id=row.tenant_id,
+            data_competencia=row.data_competencia,
+            data_pagamento=row.data_pagamento,
+            amount=row.amount,
+            tipo=row.tipo,
+            status=row.status,
+            vehicle_id=row.vehicle_id,
+            vehicle_cost_category_id=row.vehicle_cost_category_id,
+            sale_id=row.sale_id,
+            counterpart_entry_id=row.counterpart_entry_id,
+            series_kind=row.series_kind,
+            parent_entry_id=row.parent_entry_id,
+            installment_index=row.installment_index,
+            installment_total=row.installment_total,
+            exclude_from_shop_allocation=row.exclude_from_shop_allocation,
+            category=row.category,
+            description=row.description,
+        )
+        updated = await update_entry(session, user=user, entry=row, patch=patch)
+        changes = _audit_changes_for_fields(
+            before=before,
+            after=updated,
+            fields=(
+                "description",
+                "amount",
+                "vehicle_id",
+                "vehicle_cost_category_id",
+                "data_competencia",
+                "series_kind",
+                "installment_index",
+                "installment_total",
+            ),
+        )
+        if changes:
+            session.add(
+                FinancialEntryEdit(
+                    financial_entry_id=updated.id,
+                    edited_by_user_id=user.id,
+                    edited_at=_utcnow(),
+                    changes_json=changes,
+                    reason=reason_clean,
+                    action="edited",
+                    tenant_id=user.tenant_id,
+                )
+            )
+
+    if target_total > len(series):
+        for idx in range(len(series) + 1, target_total + 1):
+            created = await create_entry(
+                session,
+                user=user,
+                data_competencia=add_calendar_months(base_date, idx - 1),
+                data_pagamento=None,
+                amount=new_amount,
+                tipo=root.tipo,
+                status=FinancialEntryStatus.pendente.value,
+                vehicle_id=vehicle_id if vehicle_id is not None else root.vehicle_id,
+                vehicle_cost_category_id=(
+                    category_id if category_id is not None else root.vehicle_cost_category_id
+                ),
+                category=root.category,
+                description=(base_desc.strip() + f" ({idx}/{target_total})").strip(),
+                sale_id=root.sale_id,
+                counterpart_entry_id=None,
+                series_kind=kind,
+                parent_entry_id=root.id,
+                installment_index=idx,
+                installment_total=target_total,
+                exclude_from_shop_allocation=root.exclude_from_shop_allocation,
+            )
+            session.add(
+                FinancialEntryEdit(
+                    financial_entry_id=created.id,
+                    edited_by_user_id=user.id,
+                    edited_at=_utcnow(),
+                    changes_json={"created": {"old": None, "new": True}},
+                    reason=reason_clean,
+                    action="edited",
+                    tenant_id=user.tenant_id,
+                )
+            )
+
+    if target_total < len(series):
+        rows_to_remove = list(series[target_total:])
+        for row in rows_to_remove:
+            session.add(
+                FinancialEntryEdit(
+                    financial_entry_id=row.id,
+                    edited_by_user_id=user.id,
+                    edited_at=_utcnow(),
+                    changes_json={"deleted": {"old": False, "new": True}},
+                    reason=reason_clean,
+                    action="deleted",
+                    tenant_id=user.tenant_id,
+                )
+            )
+        await session.flush()
+        for row in rows_to_remove:
+            await session.delete(row)
+        await session.flush()
+
+    await session.flush()
+    await session.refresh(root)
+    return root
+
+
+def entry_can_delete(entry: FinancialEntry) -> bool:
+    return not cash_status_settled(entry.status)
+
+
+async def delete_entry_with_audit(
+    session: AsyncSession,
+    *,
+    user: User,
+    entry: FinancialEntry,
+    reason: str,
+) -> None:
+    reason_clean = reason.strip()
+    if not reason_clean:
+        raise ValueError("Motivo da exclusão é obrigatório.")
+    if not entry_can_delete(entry):
+        raise ValueError("Não é permitido excluir parcela já paga/conciliada.")
+
+    session.add(
+        FinancialEntryEdit(
+            financial_entry_id=entry.id,
+            edited_by_user_id=user.id,
+            edited_at=_utcnow(),
+            changes_json={
+                "status": {"old": entry.status, "new": None},
+                "deleted": {"old": False, "new": True},
+            },
+            reason=reason_clean,
+            action="deleted",
+            tenant_id=user.tenant_id,
+        )
+    )
+    await session.flush()
+    await session.delete(entry)
+    await session.flush()
 
 
 async def delete_entry(session: AsyncSession, *, entry: FinancialEntry) -> None:

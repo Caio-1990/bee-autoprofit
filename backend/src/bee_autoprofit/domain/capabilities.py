@@ -19,11 +19,24 @@ class Capability(StrEnum):
 
     FINANCE_READ = "finance.read"
     FINANCE_WRITE = "finance.write"
+    FINANCIAL_ENTRIES_EDIT = "financial.entries.edit"
+    FINANCIAL_ENTRIES_DELETE = "financial.entries.delete"
+    FINANCE_CASH_REGISTERS_MANAGE = "finance.cash_registers.manage"
 
     SETTINGS_READ = "settings.read"
     SETTINGS_WRITE = "settings.write"
     SIMULATOR_USE = "simulator.use"
     SUPERADMIN_MANAGE = "superadmin.manage"
+    DASHBOARD_VIEW = "dashboard.view"
+
+    EMPLOYEES_READ = "employees.read"
+    EMPLOYEES_MANAGE = "employees.manage"
+
+    COMMISSIONS_VIEW = "commissions.view"
+    COMMISSIONS_MANAGE = "commissions.manage"
+    REPORTS_VIEW = "reports.view"
+
+    INTEGRATIONS_MANAGE = "integrations.manage"
 
 
 class VehicleScope(StrEnum):
@@ -43,9 +56,19 @@ ROLE_DEFAULT_CAPABILITIES: dict[UserRole, frozenset[Capability]] = {
             Capability.VEHICLES_WRITE,
             Capability.FINANCE_READ,
             Capability.FINANCE_WRITE,
+            Capability.FINANCIAL_ENTRIES_EDIT,
+            Capability.FINANCIAL_ENTRIES_DELETE,
+            Capability.FINANCE_CASH_REGISTERS_MANAGE,
             Capability.SETTINGS_READ,
             Capability.SETTINGS_WRITE,
             Capability.SIMULATOR_USE,
+            Capability.DASHBOARD_VIEW,
+            Capability.EMPLOYEES_READ,
+            Capability.EMPLOYEES_MANAGE,
+            Capability.COMMISSIONS_VIEW,
+            Capability.COMMISSIONS_MANAGE,
+            Capability.REPORTS_VIEW,
+            Capability.INTEGRATIONS_MANAGE,
         }
     ),
     UserRole.gerente: frozenset(
@@ -55,8 +78,17 @@ ROLE_DEFAULT_CAPABILITIES: dict[UserRole, frozenset[Capability]] = {
             Capability.VEHICLES_WRITE,
             Capability.FINANCE_READ,
             Capability.FINANCE_WRITE,
+            Capability.FINANCIAL_ENTRIES_EDIT,
+            Capability.FINANCIAL_ENTRIES_DELETE,
+            Capability.FINANCE_CASH_REGISTERS_MANAGE,
             Capability.SETTINGS_READ,
             Capability.SIMULATOR_USE,
+            Capability.DASHBOARD_VIEW,
+            Capability.EMPLOYEES_READ,
+            Capability.EMPLOYEES_MANAGE,
+            Capability.COMMISSIONS_VIEW,
+            Capability.COMMISSIONS_MANAGE,
+            Capability.REPORTS_VIEW,
         }
     ),
     UserRole.vendedor: frozenset(
@@ -65,12 +97,17 @@ ROLE_DEFAULT_CAPABILITIES: dict[UserRole, frozenset[Capability]] = {
             Capability.VEHICLES_WRITE,
             Capability.FINANCE_READ,
             Capability.SIMULATOR_USE,
+            Capability.DASHBOARD_VIEW,
+            Capability.EMPLOYEES_READ,
+            Capability.COMMISSIONS_VIEW,
         }
     ),
     UserRole.assistente: frozenset(
         {
             Capability.VEHICLES_READ,
             Capability.FINANCE_READ,
+            Capability.DASHBOARD_VIEW,
+            Capability.EMPLOYEES_READ,
         }
     ),
 }

@@ -12,6 +12,7 @@ type CreateInviteResponse = {
   tenant_name: string;
   tenant_cnpj: string;
   email: string;
+  enable_crm_integration: boolean;
   register_path?: string;
 };
 
@@ -25,6 +26,7 @@ export function SuperadminInvitesPage() {
   const [tenantCnpj, setTenantCnpj] = useState("");
   const [email, setEmail] = useState("");
   const [expiresInDays, setExpiresInDays] = useState(14);
+  const [enableCrmIntegration, setEnableCrmIntegration] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -54,6 +56,7 @@ export function SuperadminInvitesPage() {
             tenant_name: tenantName.trim(),
             tenant_cnpj: tenantCnpj.trim(),
             email: email.trim(),
+            enable_crm_integration: enableCrmIntegration,
             expires_in_days: expiresInDays,
             note: note.trim() || null,
           }),
@@ -188,6 +191,14 @@ export function SuperadminInvitesPage() {
             />
           </label>
           <label>
+            <input
+              type="checkbox"
+              checked={enableCrmIntegration}
+              onChange={(e) => setEnableCrmIntegration(e.target.checked)}
+            />{" "}
+            Habilitar integração com CRM para esta loja
+          </label>
+          <label>
             Nota interna (opcional)
             <input
               type="text"
@@ -208,7 +219,8 @@ export function SuperadminInvitesPage() {
             <p className="muted" style={{ marginBottom: 0 }}>
               Loja <strong>{result.tenant_name}</strong> ({result.tenant_cnpj}) · admin{" "}
               <strong>{result.email}</strong> · expira{" "}
-              {new Date(result.expires_at).toLocaleString()}
+              {new Date(result.expires_at).toLocaleString()} · CRM{" "}
+              <strong>{result.enable_crm_integration ? "ativado" : "desativado"}</strong>
             </p>
             <label>
               Link para enviar ao cliente

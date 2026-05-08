@@ -14,6 +14,28 @@ npm run dev
 
 O Vite faz **proxy** de `/api` para o backend, por isso o cliente usa URLs relativas `/api/v1/...` por defeito.
 
+### Importação RevendaMais em tempo real
+
+A tela de integrações não faz polling periódico para acompanhar a importação RevendaMais. Após `POST /api/v1/integrations/revendamais/import`, o hook `useImportWebSocket` abre `/ws/import-status?token=JWT` na mesma origem da API e escuta eventos enviados pelo backend.
+
+Formato recebido pelo WebSocket:
+
+```json
+{
+  "type": "import_status_update",
+  "tenant_id": "uuid",
+  "data": {
+    "importLogId": "uuid",
+    "status": "completed",
+    "vehicles_created": 37,
+    "vehicles_updated": 0,
+    "error_message": null
+  }
+}
+```
+
+O frontend desempacota `payload.data`, filtra por `data.importLogId` e entrega o objeto ao `useRevendamaisImport`. Eventos `running` mantêm o loading ativo; `completed` desliga o loading, mostra a mensagem de sucesso e recarrega os dados da tela; `failed` desliga o loading e mostra erro.
+
 **`npm run preview` (porta 4173):** o proxy está também em `preview` no `vite.config`. O backend tem de estar acessível no destino do proxy (por omissão `http://127.0.0.1:8000`). Se a API correr noutra porta, crie `frontend/.env`:
 
 ```env

@@ -119,12 +119,18 @@ async def create_vehicle_route(
             model_year=body.model_year,
             plate=body.plate,
             purchase_amount=body.purchase_amount,
+            planned_sale_price=body.planned_sale_price,
             assigned_user_id=body.assigned_user_id,
             notes=body.notes,
             fipe_codigo=body.fipe_codigo,
             reference_fipe_price=body.reference_fipe_price,
             fipe_reference_month=body.fipe_reference_month,
             min_sale_margin_percent=body.min_sale_margin_percent,
+            mileage_km=body.mileage_km,
+            color=body.color,
+            fuel_type=body.fuel_type,
+            transmission=body.transmission,
+            external_reference=body.external_reference,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
@@ -153,6 +159,7 @@ async def close_vehicle_sale_route(
             notes=body.notes,
             seller_user_id=body.seller_user_id,
             revenue_installments=body.revenue_installments,
+            seller_employee_id=body.seller_employee_id,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e

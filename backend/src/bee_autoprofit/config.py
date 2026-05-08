@@ -172,6 +172,17 @@ class Settings(BaseSettings):
     # 0 = desativa cache FIPE (útil em testes sem PostgreSQL)
     fipe_cache_ttl_seconds: int = 86400
 
+    # Revendamais (Épico T): job diário de importação XML
+    revendamais_scheduler_enabled: bool = True
+    revendamais_cron_hour: int = 6
+    revendamais_cron_minute: int = 0
+    revendamais_cron_timezone: str = "America/Sao_Paulo"
+
+    # ARQ + Redis (importação manual em background)
+    redis_host: str = "127.0.0.1"
+    redis_port: int = 6379
+    redis_db: int = 0
+
     @model_validator(mode="after")
     def assemble_database_url(self) -> Self:
         driver = self.database_async_driver

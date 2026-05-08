@@ -99,6 +99,30 @@ function IconShield() {
   );
 }
 
+function IconPeople() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3m-8 1a3 3 0 1 0-3-3 3 3 0 0 0 3 3m12 4v1H2v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6m2 0v1h-4v-1a4 4 0 0 0-2.5-3.7 5 5 0 0 0 2.5-4.3 5 5 0 0 0-5-5 5 5 0 0 0-4.2 2.3A4 4 0 0 0 6 15v1H2v-1a6 6 0 0 1 3.3-5.4A4 4 0 0 0 8 9a4 4 0 0 0-4-4 4 4 0 0 0-4 4 4 4 0 0 0 2.1 3.5A6 6 0 0 1 2 19Z" />
+    </svg>
+  );
+}
+
+function IconCommission() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+    </svg>
+  );
+}
+
+function IconChart() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 19h16M7 16V9m5 7V5m5 11v-4" />
+    </svg>
+  );
+}
+
 export function AppLayout() {
   const { logout } = useAuth();
   const { me } = useAuthMe();
@@ -115,6 +139,24 @@ export function AppLayout() {
     () => [
       { to: "/", label: "Painel", icon: <IconDashboard />, canSee: true },
       { to: "/vehicles", label: "Veículos", icon: <IconCar />, canSee: true },
+      {
+        to: "/employees",
+        label: "Funcionários",
+        icon: <IconPeople />,
+        canSee: me?.capabilities?.includes("employees.read") === true,
+      },
+      {
+        to: "/commissions",
+        label: "Comissões",
+        icon: <IconCommission />,
+        canSee: me?.capabilities?.includes("commissions.view") === true,
+      },
+      {
+        to: "/performance",
+        label: "Performance",
+        icon: <IconChart />,
+        canSee: me?.capabilities?.includes("reports.view") === true,
+      },
       { to: "/finance", label: "Financeiro", icon: <IconMoney />, canSee: true },
       {
         to: "/simulator",

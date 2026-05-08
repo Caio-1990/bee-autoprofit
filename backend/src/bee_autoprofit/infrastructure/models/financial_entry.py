@@ -64,6 +64,12 @@ class FinancialEntry(Base):
         nullable=True,
         index=True,
     )
+    cash_register_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("cash_registers.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     sale: Mapped["Sale | None"] = relationship("Sale", back_populates="financial_entries")  # noqa: UP037, F821
     counterpart: Mapped["FinancialEntry | None"] = relationship(  # noqa: UP037
         "FinancialEntry",

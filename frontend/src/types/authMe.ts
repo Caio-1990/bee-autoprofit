@@ -10,4 +10,5 @@ export type AuthMe = {
   totp_enabled: boolean;
   force_2fa_setup: boolean;
   capabilities: string[];
+  tenant_crm_integration_enabled: boolean;
 };

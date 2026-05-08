@@ -11,6 +11,8 @@ export type VehicleSaleCloseRequest = {
   revenue_installments?: number | null;
   notes?: string | null;
   seller_user_id?: string | null;
+  /** Funcionário vendedor (Épico R). */
+  seller_employee_id?: string | null;
 };
 
 export type SaleOut = {
@@ -20,6 +22,7 @@ export type SaleOut = {
   sale_competence_date: string;
   total_amount: string;
   seller_user_id: string | null;
+  employee_id?: string | null;
   notes: string | null;
   created_by_user_id: string | null;
   created_at: string;

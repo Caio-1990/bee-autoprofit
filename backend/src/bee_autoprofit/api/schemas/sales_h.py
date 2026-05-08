@@ -16,6 +16,7 @@ class SaleOut(BaseModel):
     sale_competence_date: date
     total_amount: Decimal
     seller_user_id: UUID | None
+    employee_id: UUID | None = None
     notes: str | None
     created_by_user_id: UUID | None
     created_at: datetime
@@ -40,6 +41,10 @@ class VehicleSaleCloseRequest(BaseModel):
     seller_user_id: UUID | None = Field(
         default=None,
         description="Vendedor responsável; por defeito o utilizador autenticado.",
+    )
+    seller_employee_id: UUID | None = Field(
+        default=None,
+        description="Funcionário vendedor (Épico R); se tiver user vinculado, preenche seller_user_id quando omisso.",
     )
 
 

@@ -36,6 +36,12 @@ class Sale(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("employees.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
@@ -51,4 +57,9 @@ class Sale(Base):
     financial_entries: Mapped[list["FinancialEntry"]] = relationship(
         "FinancialEntry",
         back_populates="sale",
+    )
+    commission_entry: Mapped["CommissionEntry | None"] = relationship(
+        "CommissionEntry",
+        back_populates="sale",
+        uselist=False,
     )

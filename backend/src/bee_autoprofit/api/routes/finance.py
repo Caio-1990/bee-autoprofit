@@ -23,6 +23,13 @@ from bee_autoprofit.api.schemas.cash_day import (
     daily_cash_session_to_out,
 )
 from bee_autoprofit.api.schemas.finance import (
+    BankAccountCreate,
+    BankAccountOut,
+    BankAccountUpdate,
+    CashRegisterCloseIn,
+    CashRegisterOpenIn,
+    CashRegisterOut,
+    CashRegisterSummaryOut,
     FinanceReportSummaryOut,
     FinancialEntryCreate,
     FinancialEntryCreateResponse,
@@ -41,6 +48,7 @@ from bee_autoprofit.api.schemas.sales_h import (
 )
 from bee_autoprofit.application import (
     allocation_service,
+    cash_register_service,
     cash_day_service,
     finance_service,
     sale_service,
@@ -111,6 +119,7 @@ async def create_financial_entry(
                 description=body.description,
                 series_kind=FinancialSeriesKind.parcelado.value,
                 exclude_from_shop_allocation=body.exclude_from_shop_allocation,
+                cash_register_id=body.cash_register_id,
             )
             return FinancialEntryCreateResponse(
                 entries=[financial_entry_to_out(r) for r in rows],
@@ -134,6 +143,7 @@ async def create_financial_entry(
                 description=body.description,
                 series_kind=FinancialSeriesKind.recorrente.value,
                 exclude_from_shop_allocation=body.exclude_from_shop_allocation,
+                cash_register_id=body.cash_register_id,
             )
             return FinancialEntryCreateResponse(
                 entries=[financial_entry_to_out(r) for r in rows],
@@ -152,6 +162,7 @@ async def create_financial_entry(
             description=body.description,
             series_kind=body.schedule_mode.value,
             exclude_from_shop_allocation=body.exclude_from_shop_allocation,
+            cash_register_id=body.cash_register_id,
         )
         return FinancialEntryCreateResponse(entries=[financial_entry_to_out(row)])
     except ValueError as e:
@@ -335,6 +346,209 @@ async def list_cash_sessions(
 ) -> list[DailyCashSessionOut]:
     rows = await cash_day_service.list_sessions(session, user=current, limit=limit)
     return [daily_cash_session_to_out(r) for r in rows]
+
+
+@router.get("/bank-accounts", response_model=list[BankAccountOut])
+async def list_bank_accounts_route(
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[User, Depends(require_capability(Capability.FINANCE_READ.value))],
+    include_inactive: Annotated[bool, Query(description="Incluir contas desativadas")] = False,
+) -> list[BankAccountOut]:
+    rows = await cash_register_service.list_bank_accounts(
+        session,
+        user=current,
+        include_inactive=include_inactive,
+    )
+    return [BankAccountOut.model_validate(r) for r in rows]
+
+
+@router.get("/bank-accounts/catalog")
+async def bank_accounts_catalog_route(
+    current: Annotated[User, Depends(require_capability(Capability.FINANCE_READ.value))],
+) -> list[dict[str, str | None]]:
+    _ = current
+    return cash_register_service.bank_catalog()
+
+
+@router.post("/bank-accounts", response_model=BankAccountOut, status_code=status.HTTP_201_CREATED)
+async def create_bank_account_route(
+    body: BankAccountCreate,
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[
+        User,
+        Depends(require_capability(Capability.FINANCE_CASH_REGISTERS_MANAGE.value)),
+    ],
+) -> BankAccountOut:
+    row = await cash_register_service.create_bank_account(
+        session,
+        user=current,
+        bank_code=body.bank_code,
+        bank_name=body.bank_name,
+        branch=body.branch,
+        account_number=body.account_number,
+        account_type=body.account_type,
+        nickname=body.nickname,
+    )
+    return BankAccountOut.model_validate(row)
+
+
+@router.patch("/bank-accounts/{bank_account_id}", response_model=BankAccountOut)
+async def update_bank_account_route(
+    bank_account_id: UUID,
+    body: BankAccountUpdate,
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[
+        User,
+        Depends(require_capability(Capability.FINANCE_CASH_REGISTERS_MANAGE.value)),
+    ],
+) -> BankAccountOut:
+    row = await cash_register_service.get_bank_account(
+        session,
+        user=current,
+        bank_account_id=bank_account_id,
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conta bancária não encontrada.")
+    updated = await cash_register_service.update_bank_account(
+        session,
+        user=current,
+        row=row,
+        patch=body.model_dump(exclude_unset=True),
+    )
+    return BankAccountOut.model_validate(updated)
+
+
+@router.delete("/bank-accounts/{bank_account_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def deactivate_bank_account_route(
+    bank_account_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[
+        User,
+        Depends(require_capability(Capability.FINANCE_CASH_REGISTERS_MANAGE.value)),
+    ],
+) -> None:
+    row = await cash_register_service.get_bank_account(
+        session,
+        user=current,
+        bank_account_id=bank_account_id,
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conta bancária não encontrada.")
+    await cash_register_service.deactivate_bank_account(session, row=row)
+
+
+@router.post("/cash-registers/open", response_model=CashRegisterOut, status_code=status.HTTP_201_CREATED)
+async def open_cash_register_route(
+    body: CashRegisterOpenIn,
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[
+        User,
+        Depends(require_capability(Capability.FINANCE_CASH_REGISTERS_MANAGE.value)),
+    ],
+) -> CashRegisterOut:
+    try:
+        row = await cash_register_service.open_cash_register(
+            session,
+            user=current,
+            bank_account_id=body.bank_account_id,
+            opening_balance=body.opening_balance,
+            notes=body.notes,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    return CashRegisterOut.model_validate(row)
+
+
+@router.post("/cash-registers/{cash_register_id}/close", response_model=CashRegisterOut)
+async def close_cash_register_route(
+    cash_register_id: UUID,
+    body: CashRegisterCloseIn,
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[
+        User,
+        Depends(require_capability(Capability.FINANCE_CASH_REGISTERS_MANAGE.value)),
+    ],
+) -> CashRegisterOut:
+    row = await cash_register_service.get_cash_register(
+        session,
+        user=current,
+        cash_register_id=cash_register_id,
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Caixa não encontrado.")
+    try:
+        updated = await cash_register_service.close_cash_register(
+            session,
+            user=current,
+            row=row,
+            closing_balance=body.closing_balance,
+            notes=body.notes,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    return CashRegisterOut.model_validate(updated)
+
+
+@router.get("/cash-registers", response_model=list[CashRegisterOut])
+async def list_cash_registers_route(
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[User, Depends(require_capability(Capability.FINANCE_READ.value))],
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+    bank_account_id: Annotated[UUID | None, Query()] = None,
+) -> list[CashRegisterOut]:
+    rows = await cash_register_service.list_cash_registers(
+        session,
+        user=current,
+        status=status_filter,
+        bank_account_id=bank_account_id,
+    )
+    return [CashRegisterOut.model_validate(r) for r in rows]
+
+
+@router.get("/cash-registers/{cash_register_id}/movements", response_model=list[FinancialEntryOut])
+async def list_cash_register_movements_route(
+    cash_register_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[User, Depends(require_capability(Capability.FINANCE_READ.value))],
+) -> list[FinancialEntryOut]:
+    row = await cash_register_service.get_cash_register(
+        session,
+        user=current,
+        cash_register_id=cash_register_id,
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Caixa não encontrado.")
+    entries = await cash_register_service.list_cash_register_movements(
+        session,
+        user=current,
+        cash_register_id=cash_register_id,
+    )
+    return [financial_entry_to_out(e) for e in entries]
+
+
+@router.get("/cash-registers/summary", response_model=CashRegisterSummaryOut)
+async def cash_register_summary_route(
+    session: Annotated[AsyncSession, Depends(get_db_with_tenant)],
+    current: Annotated[User, Depends(require_capability(Capability.FINANCE_READ.value))],
+) -> CashRegisterSummaryOut:
+    open_rows = await cash_register_service.list_cash_registers(
+        session,
+        user=current,
+        status="aberto",
+    )
+    total_opening = sum((r.opening_balance for r in open_rows), Decimal("0"))
+    total_calculated = sum(
+        (
+            (r.calculated_balance if r.calculated_balance is not None else r.opening_balance)
+            for r in open_rows
+        ),
+        Decimal("0"),
+    )
+    return CashRegisterSummaryOut(
+        open_registers=len(open_rows),
+        total_opening_balance=total_opening,
+        total_calculated_balance=total_calculated,
+    )
 
 
 @router.get("/vehicle-cost-categories", response_model=list[VehicleCostCategoryOut])

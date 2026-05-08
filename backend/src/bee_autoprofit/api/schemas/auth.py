@@ -18,6 +18,7 @@ class RegisterTenantRequest(BaseModel):
         max_length=512,
         description="Obrigatório quando REGISTRATION_REQUIRES_INVITE=true (link ?invite=).",
     )
+    enable_crm_integration: bool = False
 
     @field_validator("tenant_name")
     @classmethod
@@ -72,6 +73,7 @@ class UserResponse(BaseModel):
     totp_enabled: bool = False
     force_2fa_setup: bool = False
     capabilities: list[str] = Field(default_factory=list)
+    tenant_crm_integration_enabled: bool = False
 
     model_config = {"from_attributes": True}
 

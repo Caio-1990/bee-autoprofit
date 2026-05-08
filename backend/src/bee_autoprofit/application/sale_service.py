@@ -11,6 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bee_autoprofit.application import (
+    commission_service,
+    employee_service,
     finance_service,
     tenant_sales_settings_service,
     vehicle_cmv_service,
@@ -97,6 +99,7 @@ async def close_sale(
     notes: str | None,
     seller_user_id: UUID | None,
     revenue_installments: int | None = None,
+    seller_employee_id: UUID | None = None,
 ) -> CloseSaleResult:
     v = await vehicle_service.get_vehicle_for_user(session, user=user, vehicle_id=vehicle_id)
     if v is None:
@@ -111,10 +114,25 @@ async def close_sale(
     if profit_base < 0:
         profit_base = Decimal("0")
 
-    if seller_user_id is not None:
-        su = await session.get(User, seller_user_id)
+    seller_user_id_final = seller_user_id
+    employee_id_final: UUID | None = None
+
+    if seller_employee_id is not None:
+        emp = await employee_service.get_active_salesperson(
+            session, tenant_id=user.tenant_id, employee_id=seller_employee_id
+        )
+        if emp is None:
+            raise ValueError("Funcionário vendedor inválido, inactivo ou não é vendedor.")
+        employee_id_final = emp.id
+        if seller_user_id_final is None and emp.user_id is not None:
+            seller_user_id_final = emp.user_id
+
+    if seller_user_id_final is not None:
+        su = await session.get(User, seller_user_id_final)
         if su is None or su.tenant_id != user.tenant_id:
             raise ValueError("Vendedor inválido para esta loja.")
+    else:
+        seller_user_id_final = user.id
 
     reason = (notes or "").strip() or "Venda registada"
     v = await vehicle_service.transition_vehicle(
@@ -131,7 +149,8 @@ async def close_sale(
         vehicle_id=vehicle_id,
         sale_competence_date=sale_competence_date,
         total_amount=total_amount,
-        seller_user_id=seller_user_id if seller_user_id is not None else user.id,
+        seller_user_id=seller_user_id_final,
+        employee_id=employee_id_final,
         notes=notes,
         created_by_user_id=user.id,
         created_at=now,
@@ -238,6 +257,8 @@ async def close_sale(
                 )
                 entry_ids.append(ce.id)
 
+    await commission_service.create_commission_for_closed_sale(session, sale=sale)
+
     return CloseSaleResult(sale=sale, vehicle=v, financial_entry_ids=entry_ids)
 
 
@@ -274,7 +295,7 @@ async def create_storno_entry(
     if amount > remaining:
         raise ValueError("Montante de estorno superior ao saldo disponível nesta receita.")
 
-    return await finance_service.create_entry(
+    entry = await finance_service.create_entry(
         session,
         user=user,
         data_competencia=data_competencia,
@@ -289,6 +310,10 @@ async def create_storno_entry(
         sale_id=sale_id,
         counterpart_entry_id=counterpart_entry_id,
     )
+    await commission_service.sync_cancel_commission_if_sale_fully_storno(
+        session, tenant_id=user.tenant_id, sale_id=sale_id
+    )
+    return entry
 
 
 async def load_sale_financial_entries(

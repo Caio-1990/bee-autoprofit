@@ -1,7 +1,7 @@
 ---
 title: Épicos e Histórias — Bee AutoProfit
-version: 1.14
-date: 2026-05-04
+version: 1.16
+date: 2026-05-06
 prd_ref: ./bee-autoprofit-prd.md
 architecture_ref: ./bee-autoprofit-architecture.md
 stepsCompleted: [synthetic-01, prd-sync-2026-04-21-caixa, prd-sync-2026-04-22-pwa, prd-sync-2026-04-22-rateio-g, prd-sync-2026-04-22-simulator-i, prd-sync-2026-05-04-superadmin-onboarding]
@@ -10,7 +10,7 @@ status: draft
 
 # Épicos e histórias de utilizador — Bee AutoProfit
 
-Derivado do PRD e da arquitetura. Ordem sugerida de entrega: fundação → veículos → finanças (lançamentos, relatórios, **caixa do dia**) → rateio → vendas/comissões → simulador/FIPE → dashboard → admin avançado.
+Derivado do PRD e da arquitetura. Ordem sugerida de entrega: fundação → veículos → finanças (lançamentos, relatórios, **caixa do dia**) → rateio → vendas/comissões → simulador/FIPE → dashboard → admin avançado → integrações CRM → hardening técnico.
 
 ---
 
@@ -247,6 +247,90 @@ Derivado do PRD e da arquitetura. Ordem sugerida de entrega: fundação → veí
 
 ---
 
+## Épico O — Múltiplos caixas por conta bancária
+
+**Objetivo:** suportar mais do que um caixa operacional por loja, por conta bancária.
+
+- **Estado:** **done** — migração `20260506_0021_multiple_cash_registers`, modelos e rotas de caixa; UI em `FinancePage` alinhada a gestão por registo/carteira.
+
+---
+
+## Épico P — Valor de venda planejado no veículo
+
+**Objetivo:** campo opcional `planned_sale_price` no cadastro do veículo para planeamento de preço antes da venda (margem esperada, valor de stock planejado, comparável à FIPE).
+
+- **Estado:** **done** — coluna `planned_sale_price` (nullable), schemas/API CRUD, UI em listagem (`VehiclesPage`), criação, ficha (`VehicleDetailPage`, comparação com valor real quando vendido), testes `tests/test_vehicle_planned_sale_price.py`, migração `20260506_0022_vehicle_planned_sale_price.py`.
+
+---
+
+## Épico Q — Valor de estoque e comparativo FIPE
+
+**Objetivo:** totais de valor de stock (não vendido): preço planejado ou custo como fallback vs soma das referências FIPE; painel no dashboard e detalhe por veículo.
+
+- **Estado:** **done** — `GET /dashboard/inventory-value` (capability `dashboard.view`), agregação em `application/dashboard_service.py`, schemas `InventoryValueSummaryOut`, card + modal `InventoryValueModal` e hook `useInventoryValue` no `DashboardPage`, testes `tests/test_dashboard_inventory_value.py`.
+
+---
+
+## Épico R — Cadastro de funcionários (separado de utilizadores)
+
+**Objetivo:** cadastrar funcionários da loja (vendedores, mecânicos, etc.) com ou sem login no sistema; comissão e meta por vendedor; vínculo opcional a `users`; integração no fecho de venda para o Épico S (comissões por funcionário).
+
+- **Estado:** **done** — migração `20260506_0023_employees_and_salesperson_config.py` (`employees`, `salesperson_config`, `sales.employee_id`, RLS, índices, CPF único por tenant); `domain/cpf.py`, `application/employee_service.py`, rotas `/employees` e sub-rotas (`salespeople`, `mechanics`, config de vendedor); capabilities `employees.read` / `employees.manage`; `VehicleDetailPage` com vendedor responsável e `seller_employee_id` no fecho; páginas `EmployeesPage` / `EmployeeDetailPage`, `EmployeeFormModal`; testes `tests/test_cpf.py`, `tests/test_employee_schema.py`, RBAC actualizado em `tests/test_rbac_capabilities.py`.
+
+---
+
+## Épico S — Comissões avançadas com metas
+
+**Objetivo:** calcular comissões por vendedor no fecho da venda (percentual, fixo, híbrido) com snapshot da config; acompanhar metas e pagamentos; relatórios de performance.
+
+- **Estado:** **done** — vínculo `sales.employee_id` (já do Épico R); tabela `commission_entries` + RLS (`20260507_0024_commission_entries.py`); `application/commission_service.py`, `domain/salesperson_commission_calc.py`, cancelamento automático da comissão pendente quando a receita da venda é integralmente estornada; rotas `/commissions`, `/reports/commissions`, `/reports/sales-performance`, `GET /employees/{id}/performance`; capabilities `commissions.view`, `commissions.manage`, `reports.view`; UI `CommissionsPage`, `SalesPerformancePage`, secções no `EmployeeDetailPage`, menu lateral; testes `tests/test_salesperson_commission_calc.py`, RBAC em `tests/test_rbac_capabilities.py`.
+
+---
+
+## Épico T — Integração CRM RevendaMais (importação XML)
+
+**Objetivo:** integrar importação de stock via XML RevendaMais com processamento assíncrono e visibilidade operacional do estado.
+
+- **Estado:** **done** — parser e normalização RevendaMais (`domain/revendamais_xml.py`), serviço de importação (`application/crm_import_service.py`), rotas de integração em `/integrations`, configuração dedicada (`config.py`), processamento assíncrono no worker, e cobertura inicial de testes (`tests/test_revendamais_parser.py`).
+
+---
+
+## Épico U — Hardening e tempo-real da importação RevendaMais
+
+**Objetivo:** reduzir custo operacional da monitorização e reforçar segurança do processamento XML sem reabrir o escopo funcional do Épico T.
+
+### U1 — Backend: endpoint WebSocket autenticado por tenant
+- **Como** frontend autenticado, **quero** abrir um canal WebSocket de status por tenant, **para** receber notificações sem polling.
+- **Critérios de aceitação:** rota `ws/import-status` autenticada; rejeição clara para token inválido/expirado; conexão associada ao `tenant_id` do utilizador; encerramento limpo em disconnect.
+- **Estado:** **done** — endpoint `/ws/import-status?token=JWT` implementado em `api/routes/websocket.py`, autenticação WebSocket por `get_current_user_ws()` e associação da conexão ao `tenant_id` do utilizador.
+
+### U2 — Backend: manager de conexões + listener Redis Pub/Sub
+- **Como** API, **quero** manter conexões WebSocket por tenant e difundir eventos do Redis, **para** entregar notificações em tempo real apenas aos clientes corretos.
+- **Critérios de aceitação:** manager singleton por processo; subscribe no canal `import_events`; payload normalizado (`log_id`, `status`, contadores, erro); limpeza de conexões mortas; logs operacionais mínimos.
+- **Estado:** **done** — `websocket/manager.py` mantém conexões por `tenant_id`, escuta Redis Pub/Sub no canal `import_events`, normaliza payloads aninhados (`type: import_status_update`, `data.importLogId`, contadores e erro) e faz broadcast apenas para clientes do tenant correspondente.
+
+### U3 — Worker: publicação de eventos de importação
+- **Como** worker de importação, **quero** publicar eventos `completed` e `failed` no Redis, **para** notificar o frontend imediatamente ao final do processamento.
+- **Critérios de aceitação:** publicação com `tenant_id` e `log_id`; envio de métricas (`vehicles_created/updated`) em sucesso; envio de erro truncado em falha; sem interromper fluxo principal se Redis estiver indisponível (log + fallback para consulta manual).
+- **Estado:** **done** — `worker.py` publica via `ctx["redis"].publish("import_events", mensagem_json)` eventos `running`, `completed` e `failed`; `crm_import_service.py` aceita `progress_callback` e dispara progresso a cada 25 veículos; `completed` é publicado após commit da importação com logs explícitos de Pub/Sub.
+
+### U4 — Frontend: troca de polling por hook WebSocket
+- **Como** utilizador, **quero** ver o resultado da importação assim que ela termina, **para** reduzir espera e recargas desnecessárias.
+- **Critérios de aceitação:** novo hook dedicado (`useImportWebSocket` ou equivalente); remoção do polling periódico de status; invalidação de queries relevantes ao receber evento; reconexão/erro com comportamento degradado previsível.
+- **Estado:** **done** — `useImportWebSocket.ts` conecta ao WebSocket, filtra eventos por `data.importLogId`, desempacota payload aninhado e entrega eventos finais ao `useRevendamaisImport.ts`; o fluxo de importação desliga loading em `completed`/`failed`, mantém `running` como estado em andamento e deixou de depender de polling HTTP.
+
+### U5 — Segurança: hardening de parser XML com `defusedxml`
+- **Como** plataforma, **quero** parse seguro de XML RevendaMais, **para** bloquear XXE, expansão de entidades e vetores de DoS.
+- **Critérios de aceitação:** migração de parser para `defusedxml`; bloqueio explícito de XML inseguro; limites de tamanho de ficheiro e quantidade de anúncios; sanitização básica de campos textuais.
+- **Estado:** **done** — `domain/revendamais_xml.py` usa `defusedxml`, define `MAX_XML_SIZE_BYTES`, `MAX_VEHICLES_PER_IMPORT`, `MAX_STRING_FIELD_LENGTH`, lança `XMLSecurityError`, valida raiz conhecida (`ADS` ou `Veiculos`) e sanitiza campos textuais antes de montar os veículos.
+
+### U6 — QA: testes de segurança e regressão de importação
+- **Como** equipa técnica, **quero** cobertura automatizada de ataques XML e de XML válido, **para** evitar regressões em segurança e comportamento funcional.
+- **Critérios de aceitação:** testes para XXE, Billion Laughs e limite de tamanho/cardinalidade; teste de XML válido mantendo parsing esperado; suite integrada em `pytest`.
+- **Estado:** **done** — `tests/security/test_xxe_protection.py` cobre XXE local/SSRF, entidades inline, Billion Laughs, XML bomb, limite de veículos, sanitização, XML malformado, raiz inválida e regressão para formatos `ADS/AD` e `Veiculos/Veiculo`; regressão existente em `tests/test_revendamais_parser.py` permanece verde.
+
+---
+
 ## Mapa de dependências (resumo)
 
 ```
@@ -257,7 +341,20 @@ D + E → G
 H + J → K
 I → (independente, usa dados opcionais de J)
 M → último
+T → U
 ```
+
+---
+
+## Épico N — Edição de lançamentos e séries (auditoria)
+
+**Objetivo:** permitir edição segura de lançamentos já criados, com trilho de auditoria e gestão de séries parceladas/recorrentes.
+
+### N1 — Edição auditável de lançamentos
+- **Estado:** **done** — tabela `financial_entry_edits` (RLS, índices), capability `financial.entries.edit`, endpoints de edição e histórico em `/finance/financial-entries/*`, registo de diffs por alteração.
+
+### N2 — Edição inteligente de séries
+- **Estado:** **done** — deteção pai/filho, preview de impacto, aplicação em lote da série (atualizar/criar/excluir), bloqueios para parcelas quitadas e auditoria individual (`edited`/`deleted`).
 
 ---
 

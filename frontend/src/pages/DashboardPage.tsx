@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { HelpTip } from "../components/HelpTip";
+import { InventoryValueModal } from "../components/InventoryValueModal";
 import { apiJson, ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useInventoryValue } from "../hooks/useInventoryValue";
 import { VEHICLE_STATE_LABEL } from "../domain/vehicleState";
 import {
   currentMonthInputValue,
@@ -81,6 +83,9 @@ export function DashboardPage() {
   const [profLoading, setProfLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const inventory = useInventoryValue(token);
+  const [inventoryModalOpen, setInventoryModalOpen] = useState(false);
 
   useEffect(() => {
     if (!token) {
@@ -264,6 +269,94 @@ export function DashboardPage() {
             <span className="shortcut-desc">Lançamentos, resumo e despesas por veículo</span>
           </Link>
         </div>
+      ) : null}
+
+      {!inventory.forbidden && token ? (
+        <section
+          className="dashboard-panel dashboard-inventory-stock-card"
+          style={{ marginBottom: "1.25rem" }}
+          aria-label="Valor do stock"
+        >
+          <h2 className="section-title" style={{ marginTop: 0 }}>
+            Valor do stock
+          </h2>
+          <p className="muted panel-note" style={{ marginTop: 0, fontSize: "0.85rem" }}>
+            Soma dos preços planejados (ou custo total como estimativa) vs referências FIPE nos veículos ainda não
+            vendidos (rascunho, preparação ou disponível).
+          </p>
+          {inventory.loading && !inventory.data ? <p className="muted">A carregar…</p> : null}
+          {inventory.error ? <p className="error">{inventory.error}</p> : null}
+          {inventory.data ? (
+            <>
+              {inventory.data.vehicles_without_planned_price > 0 ? (
+                <p
+                  className="muted"
+                  style={{
+                    margin: "0.5rem 0",
+                    padding: "0.4rem 0.65rem",
+                    borderRadius: "var(--radius-sm)",
+                    background: "var(--warn-bg, rgba(255, 180, 0, 0.15))",
+                    fontSize: "0.88rem",
+                  }}
+                >
+                  {inventory.data.vehicles_without_planned_price} veículo(s) sem preço planejado — usando{" "}
+                  <strong>custo total</strong> como estimativa nos totais.
+                </p>
+              ) : null}
+              <p className="kpi-label" style={{ marginBottom: "0.25rem" }}>
+                Valor total planejado
+              </p>
+              <p className="kpi-value" style={{ fontSize: "1.35rem", fontWeight: 700 }}>
+                {formatBRL(inventory.data.total_planned_value)}
+              </p>
+              <p className="kpi-label" style={{ marginTop: "0.85rem", marginBottom: "0.25rem" }}>
+                Valor FIPE (referência, soma nas fichas preenchidas)
+              </p>
+              <p className="kpi-value">{formatBRL(inventory.data.total_fipe_value)}</p>
+              <p className="kpi-label" style={{ marginTop: "0.85rem", marginBottom: "0.25rem" }}>
+                Diferença (planejado − FIPE)
+              </p>
+              <p
+                className="kpi-value"
+                style={{
+                  color:
+                    toNumber(inventory.data.difference) >= 0 ? "var(--success)" : "var(--danger)",
+                }}
+              >
+                {toNumber(inventory.data.difference) >= 0 ? "+" : ""}
+                {formatBRL(inventory.data.difference)}
+                {inventory.data.difference_percentage != null ? (
+                  <span className="muted" style={{ fontSize: "0.92rem", marginLeft: "0.35rem" }}>
+                    (
+                    {inventory.data.difference_percentage >= 0 ? "+" : ""}
+                    {new Intl.NumberFormat("pt-BR", {
+                      maximumFractionDigits: 2,
+                      minimumFractionDigits: 2,
+                    }).format(inventory.data.difference_percentage)}
+                    %)
+                  </span>
+                ) : (
+                  <span className="muted" style={{ fontSize: "0.85rem", marginLeft: "0.35rem" }}>
+                    (sem base FIPE agregada)
+                  </span>
+                )}
+              </p>
+              <p className="muted" style={{ marginTop: "0.65rem" }}>
+                {inventory.data.vehicle_count} veículo(s) no stock considerado
+              </p>
+              <div style={{ marginTop: "0.75rem" }}>
+                <button
+                  type="button"
+                  className="btn primary btn-pill"
+                  disabled={inventory.data.breakdown.length === 0}
+                  onClick={() => setInventoryModalOpen(true)}
+                >
+                  Ver detalhes
+                </button>
+              </div>
+            </>
+          ) : null}
+        </section>
       ) : null}
 
       {loading ? <p>A carregar…</p> : null}
@@ -551,6 +644,12 @@ export function DashboardPage() {
           <HelpTip label="Detalhe do resumo do painel">{data.nota}</HelpTip>
         </p>
       ) : null}
+
+      <InventoryValueModal
+        open={inventoryModalOpen}
+        onClose={() => setInventoryModalOpen(false)}
+        summary={inventory.data}
+      />
     </div>
   );
 }

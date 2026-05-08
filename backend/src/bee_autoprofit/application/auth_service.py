@@ -118,6 +118,7 @@ async def create_registration_invite(
     tenant_name: str,
     tenant_cnpj: str,
     email: str,
+    enable_crm_integration: bool = False,
     expires_in_days: int = 14,
     note: str | None = None,
 ) -> tuple[str, datetime]:
@@ -151,6 +152,7 @@ async def create_registration_invite(
         token_hash=token_hash,
         expires_at=expires,
         note=note_clean,
+        crm_integration_enabled=enable_crm_integration,
     )
     session.add(row)
     await session.flush()
@@ -165,6 +167,7 @@ async def register_tenant_and_admin(
     email: str,
     password: str,
     invite_token: str | None = None,
+    enable_crm_integration: bool = False,
 ) -> tuple[str, User]:
     settings = get_settings()
     norm = _normalize_email(email)
@@ -188,6 +191,7 @@ async def register_tenant_and_admin(
         if invite_row.tenant_name.strip().casefold() != tenant_name_clean.casefold():
             raise ValueError("Este convite foi emitido para outro nome de loja.")
         tenant_name_clean = invite_row.tenant_name.strip()
+        enable_crm_integration = bool(invite_row.crm_integration_enabled)
 
     existing = await session.scalar(select(User).where(User.email == norm))
     if existing is not None:
@@ -197,7 +201,11 @@ async def register_tenant_and_admin(
     if existing_tenant is not None:
         raise ValueError("Este CNPJ já está registado.")
 
-    tenant = Tenant(name=tenant_name_clean, cnpj=cnpj_norm)
+    tenant = Tenant(
+        name=tenant_name_clean,
+        cnpj=cnpj_norm,
+        crm_integration_enabled=enable_crm_integration,
+    )
     session.add(tenant)
     await session.flush()
 

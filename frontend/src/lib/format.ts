@@ -47,6 +47,24 @@ export function brApiValorToDecimalString(valor: string): string | null {
   return String(n);
 }
 
+/** Data/hora ISO → pt-BR (fuso local do browser). */
+export function formatDateTimePtBr(iso: string | null | undefined): string {
+  if (!iso) {
+    return "—";
+  }
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
 export function formatDurationSeconds(sec: number | null | undefined): string {
   if (sec == null || sec <= 0 || Number.isNaN(sec)) {
     return "—";
@@ -61,4 +79,24 @@ export function formatDurationSeconds(sec: number | null | undefined): string {
     return `${h}h ${m}m`;
   }
   return `${m}m`;
+}
+
+/** Apenas dígitos, máximo 11 (CPF). */
+export function digitsOnlyCpf(s: string): string {
+  return s.replace(/\D/g, "").slice(0, 11);
+}
+
+/** Máscara visual XXX.XXX.XXX-XX a partir de dígitos. */
+export function formatCpfDigits11(d: string): string {
+  const x = d.slice(0, 11);
+  if (x.length <= 3) {
+    return x;
+  }
+  if (x.length <= 6) {
+    return `${x.slice(0, 3)}.${x.slice(3)}`;
+  }
+  if (x.length <= 9) {
+    return `${x.slice(0, 3)}.${x.slice(3, 6)}.${x.slice(6)}`;
+  }
+  return `${x.slice(0, 3)}.${x.slice(3, 6)}.${x.slice(6, 9)}-${x.slice(9)}`;
 }

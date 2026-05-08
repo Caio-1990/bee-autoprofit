@@ -3,12 +3,13 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { HelpTip } from "../components/HelpTip";
 import { apiJson, ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useAuthMe } from "../hooks/useAuthMe";
 import {
   allowedNextStates,
   transitionNeedsReason,
   VEHICLE_STATE_LABEL,
 } from "../domain/vehicleState";
-import { brApiValorToDecimalString, formatBRL, toISODate } from "../lib/format";
+import { brApiValorToDecimalString, formatBRL, formatDateTimePtBr, toISODate } from "../lib/format";
 import type { FipeMarca, FipeModeloRow, FipePrecoLinha, FipeTabela } from "../types/fipeClient";
 import type {
   SaleDetail,
@@ -17,9 +18,20 @@ import type {
   VehicleSaleCloseRequest,
   VehicleSaleCloseResponse,
 } from "../types/sales";
+import type { EmployeeOut } from "../types/employee";
 import type { VehicleCmvSummary, VehicleMinSalePrice, VehicleOut, VehicleTransitionOut } from "../types/vehicles";
 
 type FipeTipo = "carros" | "motos" | "caminhoes";
+
+function marginOverCostLabel(salePrice: string, totalCost: string): string {
+  const p = Number(salePrice);
+  const c = Number(totalCost);
+  if (!Number.isFinite(p) || !Number.isFinite(c) || c <= 0) {
+    return "—";
+  }
+  const pct = ((p - c) / c) * 100;
+  return `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(pct)}%`;
+}
 
 function saleLedgerLabel(tipo: string, category: string | null): string {
   if (category === "estorno_venda") {
@@ -44,6 +56,7 @@ export function VehicleDetailPage() {
   const { vehicleId } = useParams<{ vehicleId: string }>();
   const navigate = useNavigate();
   const { token } = useAuth();
+  const { me } = useAuthMe();
 
   const [vehicle, setVehicle] = useState<VehicleOut | null>(null);
   const [transitions, setTransitions] = useState<VehicleTransitionOut[] | null>(null);
@@ -72,6 +85,8 @@ export function VehicleDetailPage() {
   const [saleDataPagamento, setSaleDataPagamento] = useState("");
   const [saleNotes, setSaleNotes] = useState("");
   const [saleRevenueInstallments, setSaleRevenueInstallments] = useState("");
+  const [saleSellerEmployeeId, setSaleSellerEmployeeId] = useState("");
+  const [salespeople, setSalespeople] = useState<EmployeeOut[] | null>(null);
   const [saleMsg, setSaleMsg] = useState<string | null>(null);
   const [saleErr, setSaleErr] = useState<string | null>(null);
   const [saleSubmitting, setSaleSubmitting] = useState(false);
@@ -92,6 +107,7 @@ export function VehicleDetailPage() {
   const [editModelYear, setEditModelYear] = useState("");
   const [editPlate, setEditPlate] = useState("");
   const [editPurchase, setEditPurchase] = useState("");
+  const [editPlannedSale, setEditPlannedSale] = useState("");
   const [editMarginPercent, setEditMarginPercent] = useState("5");
   const [editNotes, setEditNotes] = useState("");
   const [coreErr, setCoreErr] = useState<string | null>(null);
@@ -219,6 +235,11 @@ export function VehicleDetailPage() {
         ? String(vehicle.purchase_amount)
         : "",
     );
+    setEditPlannedSale(
+      vehicle.planned_sale_price != null && vehicle.planned_sale_price !== ""
+        ? String(vehicle.planned_sale_price)
+        : "",
+    );
     setEditMarginPercent(vehicle.min_sale_margin_percent != null ? String(vehicle.min_sale_margin_percent) : "5");
     setEditNotes(vehicle.notes ?? "");
   }, [vehicle?.id, vehicle?.updated_at]);
@@ -231,10 +252,34 @@ export function VehicleDetailPage() {
       setSaleRevenueStatus("pendente");
       setSaleDataPagamento("");
       setSaleNotes("");
+      setSaleSellerEmployeeId("");
       setSaleErr(null);
       setSaleMsg(null);
     }
   }, [vehicle?.id, vehicle?.state]);
+
+  useEffect(() => {
+    if (!token || vehicle?.state !== "disponivel" || me?.capabilities?.includes("employees.read") !== true) {
+      setSalespeople(null);
+      return;
+    }
+    let c = false;
+    (async () => {
+      try {
+        const list = await apiJson<EmployeeOut[]>("/employees/salespeople", { token });
+        if (!c) {
+          setSalespeople(list);
+        }
+      } catch {
+        if (!c) {
+          setSalespeople([]);
+        }
+      }
+    })();
+    return () => {
+      c = true;
+    };
+  }, [token, vehicle?.state, vehicle?.id, me?.capabilities]);
 
   useEffect(() => {
     if (!token) {
@@ -433,6 +478,7 @@ export function VehicleDetailPage() {
     setCoreSaving(true);
     try {
       const p = editPurchase.trim().replace(/\s/g, "").replace(",", ".");
+      const plan = editPlannedSale.trim().replace(/\s/g, "").replace(",", ".");
       const m = editMarginPercent.trim().replace(/\s/g, "").replace(",", ".");
       const body: Record<string, unknown> = {
         brand: editBrand.trim(),
@@ -440,6 +486,7 @@ export function VehicleDetailPage() {
         model_year: modelYear,
         plate: editPlate.trim() || null,
         purchase_amount: p === "" ? null : p,
+        planned_sale_price: plan === "" ? null : plan,
         min_sale_margin_percent: m === "" ? "5" : m,
         notes: editNotes.trim() || null,
       };
@@ -536,6 +583,9 @@ export function VehicleDetailPage() {
         revenue_status: saleRevenueStatus,
         notes: saleNotes.trim() || null,
         seller_user_id: null,
+        ...(saleSellerEmployeeId.trim()
+          ? { seller_employee_id: saleSellerEmployeeId.trim() }
+          : { seller_employee_id: null }),
         ...(installments !== undefined ? { revenue_installments: installments } : {}),
       };
       const res = await apiJson<VehicleSaleCloseResponse>(`/vehicles/${vehicleId}/sale`, {
@@ -729,6 +779,15 @@ export function VehicleDetailPage() {
               {VEHICLE_STATE_LABEL[vehicle.state] ?? vehicle.state}
             </span>
           </header>
+          {vehicle.imported_from === "revendamais" ? (
+            <p className="muted" style={{ margin: "-0.35rem 0 1rem", fontSize: "0.9rem" }}>
+              Importado do Revendamais
+              {vehicle.last_import_sync
+                ? ` em ${formatDateTimePtBr(vehicle.last_import_sync)}`
+                : ""}
+              {vehicle.external_reference ? ` · Código no CRM: ${vehicle.external_reference}` : ""}
+            </p>
+          ) : null}
 
           <section className="detail-section vehicle-core-section">
             <h2>Dados do veículo e valor de compra</h2>
@@ -779,6 +838,21 @@ export function VehicleDetailPage() {
                 />
               </label>
             </div>
+            <div className="form-row" style={{ marginTop: "0.75rem", flexWrap: "wrap" }}>
+              <label style={{ flex: "1 1 18rem", minWidth: "14rem" }}>
+                Valor de venda planejado (opcional)
+                <input
+                  value={editPlannedSale}
+                  onChange={(e) => setEditPlannedSale(e.target.value)}
+                  placeholder="R$ 0,00"
+                  inputMode="decimal"
+                  aria-describedby="planned-sale-help"
+                />
+              </label>
+            </div>
+            <p id="planned-sale-help" className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
+              Preço que você pretende vender este veículo (não substitui o valor real na venda).
+            </p>
             <div className="form-row" style={{ marginTop: "0.75rem" }}>
               <label style={{ flex: 1, minWidth: "12rem" }}>
                 Notas internas
@@ -818,6 +892,22 @@ export function VehicleDetailPage() {
               {saleErr ? <p className="error">{saleErr}</p> : null}
               {saleMsg ? <p className="muted">{saleMsg}</p> : null}
               <div className="form-row" style={{ marginTop: "0.75rem", flexWrap: "wrap" }}>
+                {salespeople != null && salespeople.length > 0 ? (
+                  <label>
+                    Vendedor responsável (opcional)
+                    <select
+                      value={saleSellerEmployeeId}
+                      onChange={(e) => setSaleSellerEmployeeId(e.target.value)}
+                    >
+                      <option value="">— Utilizador autenticado (padrão) —</option>
+                      {salespeople.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.full_name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
                 <label>
                   Competência da venda
                   <input
@@ -897,6 +987,33 @@ export function VehicleDetailPage() {
                   </span>
                 </HelpTip>
               </h2>
+              {saleHead ? (
+                <p className="muted" style={{ marginTop: 0, fontSize: "0.9rem" }}>
+                  <strong>Valor de venda planejado:</strong>{" "}
+                  {vehicle.planned_sale_price != null && vehicle.planned_sale_price !== "" ? (
+                    formatBRL(vehicle.planned_sale_price)
+                  ) : (
+                    <span>Não definido</span>
+                  )}
+                  {" · "}
+                  <strong>Vendido por:</strong> {formatBRL(saleHead.total_amount)}
+                  {minSalePrice ? (
+                    <>
+                      <br />
+                      <span>
+                        {vehicle.planned_sale_price != null && vehicle.planned_sale_price !== "" ? (
+                          <>
+                            Margem planejada (sobre custo total):{" "}
+                            {marginOverCostLabel(vehicle.planned_sale_price, minSalePrice.total_cost)} ·{" "}
+                          </>
+                        ) : null}
+                        Margem real (sobre custo total):{" "}
+                        {marginOverCostLabel(saleHead.total_amount, minSalePrice.total_cost)}
+                      </span>
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
               {saleDetailLoading ? <p className="muted">A carregar venda…</p> : null}
               {saleDetailErr ? <p className="error">{saleDetailErr}</p> : null}
               {saleHead && !saleDetail && !saleDetailLoading ? (

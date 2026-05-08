@@ -4,7 +4,7 @@ from uuid import UUID
 
 import httpx
 import jwt
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Query, Request, WebSocket, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -115,6 +115,22 @@ def require_capabilities(*capabilities: str):
     return _inner
 
 
+def require_capability_any(*capabilities: str):
+    """Pelo menos uma das capacidades listadas."""
+
+    async def _inner(
+        current: Annotated[User, Depends(get_current_user)],
+    ) -> User:
+        if not any(has_capability(current, c) for c in capabilities):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Sem permissão para esta operação",
+            )
+        return current
+
+    return _inner
+
+
 async def require_superadmin_user(
     current: Annotated[User, Depends(get_current_user)],
 ) -> User:
@@ -136,3 +152,26 @@ async def get_db_with_tenant(
         {"tid": str(current.tenant_id)},
     )
     yield session
+
+
+async def get_current_user_ws(
+    websocket: WebSocket,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    token: Annotated[str, Query()],
+) -> User:
+    """Autentica usuário via query param para conexão WebSocket."""
+    try:
+        payload = decode_access_token(token)
+        if payload.get("token_use") == TOKEN_USE_2FA_PENDING:
+            raise ValueError("Token em fluxo de 2FA")
+        uid = UUID(payload["sub"])
+    except (jwt.PyJWTError, KeyError, ValueError):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token inválido ou expirado")
+
+    result = await session.execute(select(User).where(User.id == uid))
+    user = result.scalar_one_or_none()
+    if user is None or not user.is_active:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Utilizador inválido")
+    return user
